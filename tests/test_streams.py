@@ -16,6 +16,7 @@ from pynet.loop import ErrorContext, Event, EventLoop, get_running_loop, run, sl
 from pynet.loop.testing import FakeClock
 from pynet.streams import (
     DEFAULT_HIGH_WATER,
+    MAX_INTERIM_REPLIES,
     IncompleteReadError,
     LimitOverrunError,
     Server,
@@ -764,6 +765,7 @@ class TestExample:
 OK_STATUS = 200
 BAD_GATEWAY = 502
 NO_CONTENT = 204
+SWITCHING = 101
 SMALL_BODY_LIMIT = 16
 NEXT = b"NEXT"
 
@@ -813,6 +815,30 @@ class TestReadResponse:
         head, body = run_now(read_response(reader))
         assert head.status == NO_CONTENT
         assert body == b""
+
+    def test_interim_replies_are_skipped(self) -> None:
+        """Read past 100 Continue and 103 Early Hints to the real reply."""
+        reader = reply_reader(
+            b"HTTP/1.1 100 Continue\r\n\r\n",
+            b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>\r\n\r\n",
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok" + NEXT,
+        )
+        head, body = run_now(read_response(reader))
+        assert (head.status, body) == (OK_STATUS, b"ok")
+        assert run_now(reader.read_exactly(len(NEXT))) == NEXT
+
+    def test_101_is_the_reply(self) -> None:
+        """Return a 101 at once: after it the connection speaks another protocol."""
+        reader = reply_reader(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")
+        head, body = run_now(read_response(reader))
+        assert (head.status, body) == (SWITCHING, b"")
+
+    def test_too_many_interim_replies(self) -> None:
+        """Refuse an endless run of interim replies with 502."""
+        reader = reply_reader(b"HTTP/1.1 100 Continue\r\n\r\n" * (MAX_INTERIM_REPLIES + 1))
+        with pytest.raises(HttpParseError, match="interim") as info:
+            run_now(read_response(reader))
+        assert info.value.status == BAD_GATEWAY
 
     def test_until_close_body(self) -> None:
         """Read until the other end hangs up when there is no length at all."""

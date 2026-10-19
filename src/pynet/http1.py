@@ -28,6 +28,7 @@ from pynet.errors import HttpParseError
 __all__ = [
     "DEFAULT_MAX_HEADERS",
     "KNOWN_METHODS",
+    "MAX_INTERIM_REPLIES",
     "STATUS_REASONS",
     "SUPPORTED_VERSIONS",
     "BodyFraming",
@@ -44,6 +45,7 @@ __all__ = [
     "encode_request_head",
     "encode_response_head",
     "header_values",
+    "is_interim",
     "parse_chunk_size",
     "parse_request_head",
     "parse_response_head",
@@ -56,6 +58,7 @@ __all__ = [
 KNOWN_METHODS = frozenset({"GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"})
 SUPPORTED_VERSIONS = frozenset({"HTTP/1.0", "HTTP/1.1"})
 DEFAULT_MAX_HEADERS = 100
+MAX_INTERIM_REPLIES = 10
 
 STATUS_REASONS: dict[int, str] = {
     101: "Switching Protocols",
@@ -95,6 +98,7 @@ _FIRST_FINAL_STATUS = 200
 _NO_CONTENT = 204
 _NOT_MODIFIED = 304
 _STATUS_DIGITS = 3
+_SWITCHING_PROTOCOLS = 101
 _MAX_CHUNK_SIZE_DIGITS = 16
 _REQUEST_LINE_PARTS = 3
 _MAX_LENGTH_DIGITS = 18
@@ -279,6 +283,16 @@ def parse_response_head(raw: bytes, *, max_headers: int = DEFAULT_MAX_HEADERS) -
         raise HttpParseError(_BAD_GATEWAY, "too many headers")
     headers = [_parse_header_line(line, _BAD_GATEWAY) for line in header_lines]
     return ResponseHead(version, int(code), reason, headers)
+
+
+def is_interim(head: ResponseHead) -> bool:
+    """Say whether a response is an interim reply (a 1xx other than 101).
+
+    A server may send ``100 Continue`` or ``103 Early Hints`` before the
+    real reply; a reader skips them and reads again. A ``101 Switching
+    Protocols`` is final: after it, the connection speaks something else.
+    """
+    return _MIN_STATUS <= head.status < _FIRST_FINAL_STATUS and head.status != _SWITCHING_PROTOCOLS
 
 
 def response_body_framing(head: ResponseHead, *, request_method: str) -> BodyFraming:

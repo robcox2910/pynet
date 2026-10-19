@@ -125,6 +125,14 @@ three shapes:
 - `UntilClose()`: neither header is there, so the body runs until the
   server hangs up.
 
+A 1xx other than 101 is an **interim** reply: `100 Continue` ("go on,
+send the body") or `103 Early Hints` ("start fetching these while I
+think"). The real reply follows it on the same connection. `is_interim`
+spots one, and both the client and `read_response` skip them (up to
+`MAX_INTERIM_REPLIES`) and hand you the real reply. A `101 Switching
+Protocols` is final: after it the connection speaks another protocol,
+such as WebSocket.
+
 `decode_chunked` unwraps a whole chunked body you already have.
 `pynet.streams.read_response` does the same job on a live stream: it
 reads the head, then exactly the body, and stops. It never reads past the

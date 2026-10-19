@@ -17,10 +17,13 @@ from urllib.parse import quote, urlencode
 
 from pynet.errors import HTTPError, HttpParseError, NetConnectionError
 from pynet.http1 import (
+    MAX_INTERIM_REPLIES,
     Chunked,
     Length,
+    ResponseHead,
     decode_chunked,
     encode_request_head,
+    is_interim,
     parse_response_head,
     response_body_framing,
 )
@@ -174,6 +177,18 @@ def _request(
     return _parse_response(b"".join(chunks), request_method=method)
 
 
+def _final_head(raw: bytes) -> tuple[ResponseHead, bytes]:
+    """Parse response heads until one is not an interim 1xx reply; return it and the rest."""
+    for _ in range(MAX_INTERIM_REPLIES + 1):
+        head_bytes, separator, raw = raw.partition(b"\r\n\r\n")
+        if not separator:
+            raise HttpParseError(_BAD_GATEWAY, "Response head never ended (no blank line)")
+        head = parse_response_head(head_bytes)
+        if not is_interim(head):
+            return head, raw
+    raise HttpParseError(_BAD_GATEWAY, f"more than {MAX_INTERIM_REPLIES} interim replies")
+
+
 def _parse_response(raw: bytes, *, request_method: str = "GET") -> Response:
     """Parse a raw HTTP response, byte by byte.
 
@@ -185,6 +200,9 @@ def _parse_response(raw: bytes, *, request_method: str = "GET") -> Response:
         raw: The raw HTTP response bytes, exactly as they arrived.
         request_method: The method of the request this answers; a reply
             to ``HEAD`` never has a body.
+
+    Interim replies (``100 Continue``, ``103 Early Hints``: any 1xx but
+    101) are skipped, and the real reply after them is returned.
 
     Returns:
         A parsed Response object.
@@ -198,10 +216,7 @@ def _parse_response(raw: bytes, *, request_method: str = "GET") -> Response:
         msg = "Empty response"
         raise HTTPError(msg)
 
-    head_bytes, separator, body = raw.partition(b"\r\n\r\n")
-    if not separator:
-        raise HttpParseError(_BAD_GATEWAY, "Response head never ended (no blank line)")
-    head = parse_response_head(head_bytes)
+    head, body = _final_head(raw)
 
     framing = response_body_framing(head, request_method=request_method)
     if isinstance(framing, Length):

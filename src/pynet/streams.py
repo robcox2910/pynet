@@ -46,10 +46,12 @@ from pynet.errors import (
 )
 from pynet.http1 import (
     DEFAULT_MAX_HEADERS,
+    MAX_INTERIM_REPLIES,
     Chunked,
     Length,
     ResponseHead,
     check_trailer_line,
+    is_interim,
     parse_chunk_size,
     parse_response_head,
     response_body_framing,
@@ -934,6 +936,16 @@ async def _read_until_close(reader: StreamReader, max_body_bytes: int) -> bytes:
     return b"".join(pieces)
 
 
+async def _read_final_head(reader: StreamReader, max_head_bytes: int) -> ResponseHead:
+    """Read response heads until one is not an interim 1xx reply, and return it."""
+    for _ in range(MAX_INTERIM_REPLIES + 1):
+        raw_head = await reader.read_until(_HEAD_END, limit=max_head_bytes)
+        head = parse_response_head(raw_head[: -len(_HEAD_END)])
+        if not is_interim(head):
+            return head
+    raise HttpParseError(_BAD_GATEWAY, f"more than {MAX_INTERIM_REPLIES} interim replies")
+
+
 async def read_response(
     reader: StreamReader,
     *,
@@ -948,7 +960,9 @@ async def read_response(
     1xx, a 204 and a 304 have no body; otherwise Content-Length, chunked
     (with extensions and trailers) or "until the server hangs up". Nothing
     past the end of the reply is read, so the connection can carry the
-    next one.
+    next one. Interim replies (``100 Continue``, ``103 Early Hints``: any
+    1xx but 101) are skipped, up to ``MAX_INTERIM_REPLIES`` of them, and
+    the real reply after them is returned.
 
     Args:
         reader: Where the response arrives.
@@ -966,8 +980,7 @@ async def read_response(
         HttpParseError: If the response breaks the format (status 502).
 
     """
-    raw_head = await reader.read_until(_HEAD_END, limit=max_head_bytes)
-    head = parse_response_head(raw_head[: -len(_HEAD_END)])
+    head = await _read_final_head(reader, max_head_bytes)
     framing = response_body_framing(head, request_method=request_method)
     if isinstance(framing, Length):
         _check_body_size(framing.size, max_body_bytes)

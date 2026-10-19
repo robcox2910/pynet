@@ -8,7 +8,7 @@ from contextlib import contextmanager
 import pytest
 
 from pynet.errors import HTTPError, HttpParseError, NetConnectionError
-from pynet.http import Response, _parse_response, _request_target, get, post
+from pynet.http import MAX_INTERIM_REPLIES, Response, _parse_response, _request_target, get, post
 from pynet.url import parse_url
 
 STATUS_OK = 200
@@ -252,6 +252,22 @@ class TestStrictResponses:
         """Read no body after a reply to HEAD, whatever Content-Length says."""
         raw = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n"
         assert _parse_response(raw, request_method="HEAD").body == ""
+
+    def test_interim_replies_are_skipped(self) -> None:
+        """Skip 100 Continue and 103 Early Hints and return the real reply."""
+        raw = (
+            b"HTTP/1.1 100 Continue\r\n\r\n"
+            b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>\r\n\r\n"
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok"
+        )
+        response = _parse_response(raw)
+        assert (response.status, response.body) == (STATUS_OK, "ok")
+        assert "Link" not in response.headers
+
+    def test_too_many_interim_replies(self) -> None:
+        """Refuse an endless run of interim replies."""
+        with pytest.raises(HttpParseError, match="interim"):
+            _parse_response(b"HTTP/1.1 100 Continue\r\n\r\n" * (MAX_INTERIM_REPLIES + 1))
 
     def test_head_that_never_ends_is_refused(self) -> None:
         """Refuse a reply whose head has no blank line after it."""
