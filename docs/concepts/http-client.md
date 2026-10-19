@@ -80,7 +80,15 @@ Every refusal is an `HttpParseError`, a kind of `HTTPError` with
 
 The same goes for what you send: a header value with a line break in it
 (`{"X": "a\r\nEvil: 1"}`) raises `ValueError` before anything leaves your
-computer, because it would split your request into two.
+computer, because it would split your request into two. So does a header
+name that isn't a token (`"Content-Length "`), and a header value with a
+character latin-1 can't write, such as an emoji (that one is a
+`UnicodeEncodeError`, which is a kind of `ValueError`).
+
+The path is different: it is part of the address, so the client writes
+anything that isn't plain ASCII as UTF-8 percent escapes.
+`get("http://example.com/café")` sends `GET /caf%C3%A9 HTTP/1.1`, which is
+exactly how a server reads it back.
 
 A few real servers still send bare LFs. This teaching client chooses to
 refuse them rather than guess.

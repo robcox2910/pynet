@@ -13,7 +13,7 @@ is a way for two programs to disagree about where a message ends.
 """
 
 import socket
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from pynet.errors import HTTPError, HttpParseError, NetConnectionError
 from pynet.http1 import (
@@ -28,6 +28,7 @@ from pynet.url import URL, parse_url
 
 BUFFER_SIZE = 4096
 _BAD_GATEWAY = 502
+_PATH_SAFE = "/%:@!$&'()*+,;=-._~"
 
 
 class Response:
@@ -89,12 +90,17 @@ def _request_target(parsed: URL) -> str:
         parsed: The parsed URL whose path and query we combine.
 
     Returns:
-        The path, followed by "?" and the url-encoded query if present.
+        The percent-encoded path, followed by "?" and the url-encoded
+        query if present.
 
     """
+    # A request line is ASCII, so anything else in the path is written as
+    # UTF-8 percent escapes ("/café" -> "/caf%C3%A9"), the way a server
+    # reads it back. Existing escapes and the URL's own punctuation stay.
+    path = quote(parsed.path, safe=_PATH_SAFE)
     if parsed.query:
-        return f"{parsed.path}?{urlencode(parsed.query)}"
-    return parsed.path
+        return f"{path}?{urlencode(parsed.query)}"
+    return path
 
 
 def _request(
@@ -117,8 +123,10 @@ def _request(
     Raises:
         NetConnectionError: If the connection fails, or if the URL uses
             https:// (this from-scratch client speaks plain HTTP only).
-        ValueError: If a header, the method or the target would break the
-            request head (CR, LF or NUL, a space in the target): that is a
+        ValueError: If a header would break the request head (CR, LF or
+            NUL, or a name that is not token characters), or a header
+            value holds a character latin-1 can't write (that is a
+            ``UnicodeEncodeError``, a kind of ``ValueError``). Either is a
             bug in the caller, so it is raised before anything is sent.
 
     """

@@ -23,6 +23,11 @@ class TestRequestTarget:
         """A URL with no query yields just the path."""
         assert _request_target(parse_url("http://api/users")) == "/users"
 
+    def test_path_is_percent_encoded(self) -> None:
+        """Escape spaces and non-ASCII letters, but keep existing escapes and sub-delims."""
+        assert _request_target(parse_url("http://api/a b/caf\u00e9")) == "/a%20b/caf%C3%A9"
+        assert _request_target(parse_url("http://api/a%20b/x;y=1")) == "/a%20b/x;y=1"
+
     def test_query_is_reattached(self) -> None:
         """The query string is put back on the request target."""
         assert _request_target(parse_url("http://api/users?page=2")) == "/users?page=2"
@@ -34,6 +39,15 @@ class TestRequestTarget:
         assert target.startswith("/search?")
         assert "q=hello+world" in target
         assert "n=3" in target
+
+
+def test_header_value_outside_latin1_is_a_value_error() -> None:
+    """Refuse a header value latin-1 can't write, before any socket opens."""
+    listener = socket.create_server(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    listener.close()
+    with pytest.raises(ValueError, match="latin-1"):
+        get(f"http://127.0.0.1:{port}/", headers={"X": "\U0001f642"})
 
 
 class TestHttpsNotSupported:
@@ -254,11 +268,15 @@ class TestStrictResponses:
 
 
 @contextmanager
-def _one_shot_server(reply: bytes) -> Iterator[int]:
-    """Serve one connection on a free port with a canned reply; yield the port."""
+def _one_shot_server(reply: bytes, received: list[bytes] | None = None) -> Iterator[int]:
+    """Serve one connection on a free port with a canned reply; yield the port.
+
+    What the client sent is appended to ``received``, if one is given.
+    """
     listener = socket.create_server(("127.0.0.1", 0))
     port = listener.getsockname()[1]
-    received: list[bytes] = []
+    if received is None:
+        received = []
 
     def serve() -> None:
         conn, _ = listener.accept()
@@ -300,6 +318,14 @@ class TestAgainstARealSocket:
         reply = b"HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n"
         with _one_shot_server(reply) as port:
             assert post(f"http://127.0.0.1:{port}/items", body="x=1").status == STATUS_CREATED
+
+    def test_non_ascii_path_is_percent_encoded_as_utf8(self) -> None:
+        """Send an accented path as UTF-8 percent escapes, as a server expects."""
+        received: list[bytes] = []
+        reply = b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
+        with _one_shot_server(reply, received) as port:
+            get(f"http://127.0.0.1:{port}/caf\u00e9/\U0001f642?q=\u00e9")
+        assert received[0].startswith(b"GET /caf%C3%A9/%F0%9F%99%82?q=%C3%A9 HTTP/1.1\r\n")
 
     def test_refused_connection_is_a_net_connection_error(self) -> None:
         """Nobody listening? That's a clear NetConnectionError."""
