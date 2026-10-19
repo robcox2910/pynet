@@ -181,9 +181,26 @@ class TestParseHead:
             b"\xff\xfe / HTTP/1.1\r\n\r\n",
             b"HTTP/1.1\r\n\r\n",
             b" / HTTP/1.1\r\n\r\n",
+            b"GET / HTTP/1.1\nHost: a\n\n",
+            b"GET / HTTP/1.1\r\nHost: a\r\n folded\r\n\r\n",
+            b"GET / HTTP/1.1\r\nBad Name: x\r\n\r\n",
+            b"BREW / HTTP/1.1\r\n\r\n",
+            b"HTTP/1.1 1O1 Switching\r\n\r\n",
         ],
     )
     def test_malformed_rejected(self, raw: bytes) -> None:
         """Raise HandshakeError for malformed heads."""
         with pytest.raises(HandshakeError):
             parse_http_head(raw)
+
+    def test_bytes_after_the_blank_line_are_ignored(self) -> None:
+        """Ignore frame bytes that arrived right behind the head."""
+        assert parse_http_head(EXPECTED_REQUEST + b"\x81\x02hi") == parse_http_head(
+            EXPECTED_REQUEST
+        )
+
+    def test_odd_case_and_repeats(self) -> None:
+        """Lower-case names and join repeats whatever case they came in."""
+        raw = b"GET / HTTP/1.1\r\nsec-websocket-protocol: a\r\nSec-WebSocket-Protocol: b\r\n\r\n"
+        _, _, headers = parse_http_head(raw)
+        assert headers["sec-websocket-protocol"] == "a, b"
