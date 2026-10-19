@@ -892,11 +892,18 @@ def _check_body_size(size: int, limit: int) -> None:
 
 
 async def _read_chunked(reader: StreamReader, max_body_bytes: int) -> bytes:
-    """Read a chunked body and its trailers, stopping right after the final blank line."""
+    """Read a chunked body and its trailers, stopping right after the final blank line.
+
+    The size lines (extensions and all) count towards ``max_body_bytes``
+    as well as the data, so a server can't send a flood of long
+    extensions around a tiny body.
+    """
     pieces: list[bytes] = []
     total = 0
     while True:
         line = await reader.read_until(_CRLF, limit=CHUNK_LINE_LIMIT)
+        total += len(line)
+        _check_body_size(total, max_body_bytes)
         size = parse_chunk_size(line[: -len(_CRLF)])
         if size == 0:
             break
@@ -947,7 +954,8 @@ async def read_response(
         reader: Where the response arrives.
         request_method: The method of the request this answers.
         max_head_bytes: The longest head allowed, blank line included.
-        max_body_bytes: The largest body allowed.
+        max_body_bytes: The largest body allowed. For a chunked body the
+            chunk-size lines count too.
 
     Returns:
         The parsed head and the body bytes.

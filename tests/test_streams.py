@@ -842,6 +842,13 @@ class TestReadResponse:
         with pytest.raises(LimitOverrunError):
             run_now(read_response(reply_reader(reply), max_body_bytes=SMALL_BODY_LIMIT))
 
+    def test_chunk_lines_count_against_the_limit(self) -> None:
+        """Count chunk-size lines, extensions and all, against max_body_bytes."""
+        reply = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+        reply += b"1;" + b"e" * SMALL_BODY_LIMIT + b"\r\nx\r\n0\r\n\r\n"
+        with pytest.raises(LimitOverrunError):
+            run_now(read_response(reply_reader(reply), max_body_bytes=SMALL_BODY_LIMIT))
+
     def test_chunk_without_crlf_after_data(self) -> None:
         """Refuse a chunk whose data is not followed by CRLF."""
         reply = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhiXX0\r\n\r\n"
