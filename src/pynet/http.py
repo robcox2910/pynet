@@ -3,17 +3,31 @@
 An HTTP client builds a request, sends it to a server over a TCP
 socket, and reads the response. This is what happens every time your
 browser visits a webpage.
+
+The client is strict on purpose. It writes and reads every message
+through ``pynet.http1``, the shared sorting room, so it refuses what a
+careless (or hostile) server sends: replies whose lines end in a bare
+LF, Content-Length values that disagree, Content-Length together with
+Transfer-Encoding, and header names with spaces in them. Each of those
+is a way for two programs to disagree about where a message ends.
 """
 
 import socket
 from urllib.parse import urlencode
 
-from pynet._digits import is_plain_digits
-from pynet.errors import HTTPError, NetConnectionError
+from pynet.errors import HTTPError, HttpParseError, NetConnectionError
+from pynet.http1 import (
+    Chunked,
+    Length,
+    decode_chunked,
+    encode_request_head,
+    parse_response_head,
+    response_body_framing,
+)
 from pynet.url import URL, parse_url
 
 BUFFER_SIZE = 4096
-HTTP_VERSION = "HTTP/1.1"
+_BAD_GATEWAY = 502
 
 
 class Response:
@@ -103,6 +117,9 @@ def _request(
     Raises:
         NetConnectionError: If the connection fails, or if the URL uses
             https:// (this from-scratch client speaks plain HTTP only).
+        ValueError: If a header, the method or the target would break the
+            request head (CR, LF or NUL, a space in the target): that is a
+            bug in the caller, so it is raised before anything is sent.
 
     """
     parsed = parse_url(url)
@@ -123,17 +140,17 @@ def _request(
     if body:
         all_headers["Content-Length"] = str(len(body.encode("utf-8")))
 
-    # Build the raw HTTP request.
-    request_line = f"{method} {_request_target(parsed)} {HTTP_VERSION}"
-    header_lines = [f"{k}: {v}" for k, v in all_headers.items()]
-    raw_request = "\r\n".join([request_line, *header_lines, "", body])
+    # Build the raw HTTP request with the strict encoder, which refuses
+    # anything that could split it into two requests.
+    head = encode_request_head(method, _request_target(parsed), list(all_headers.items()))
+    raw_request = head + body.encode("utf-8")
 
     # Send it over a TCP socket.
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             sock.settimeout(10.0)
             sock.connect((parsed.host, parsed.port))
-            sock.sendall(raw_request.encode("utf-8"))
+            sock.sendall(raw_request)
 
             # Read the full response.
             chunks: list[bytes] = []
@@ -146,126 +163,50 @@ def _request(
         msg = f"Connection to {parsed.host}:{parsed.port} failed: {exc}"
         raise NetConnectionError(msg) from exc
 
-    return _parse_response(b"".join(chunks))
+    return _parse_response(b"".join(chunks), request_method=method)
 
 
-def _parse_response(raw: bytes) -> Response:
+def _parse_response(raw: bytes, *, request_method: str = "GET") -> Response:
     """Parse a raw HTTP response, byte by byte.
 
     We work with **bytes**, not text, because the sizes in a response --
-    ``Content-Length`` and the chunk sizes below -- count bytes. An emoji is
-    one letter but four bytes, so counting letters would cut the body short.
+    ``Content-Length`` and the chunk sizes -- count bytes. An emoji is one
+    letter but four bytes, so counting letters would cut the body short.
 
     Args:
         raw: The raw HTTP response bytes, exactly as they arrived.
+        request_method: The method of the request this answers; a reply
+            to ``HEAD`` never has a body.
 
     Returns:
         A parsed Response object.
 
     Raises:
-        HTTPError: If the response is malformed.
+        HTTPError: If the response is malformed. Format errors are an
+            ``HttpParseError`` (a kind of ``HTTPError``) with status 502.
 
     """
     if not raw.strip():
         msg = "Empty response"
         raise HTTPError(msg)
 
-    # Split headers from body (servers should use CRLF, but some send LF).
-    separator = b"\r\n\r\n" if b"\r\n\r\n" in raw else b"\n\n"
-    head, _, body = raw.partition(separator)
-    lines = head.decode("latin-1").replace("\r\n", "\n").split("\n")
+    head_bytes, separator, body = raw.partition(b"\r\n\r\n")
+    if not separator:
+        raise HttpParseError(_BAD_GATEWAY, "Response head never ended (no blank line)")
+    head = parse_response_head(head_bytes)
 
-    status = _parse_status_line(lines[0])
-
-    # Parse headers.
-    headers: dict[str, str] = {}
-    for line in lines[1:]:
-        if ":" in line:
-            key, value = line.split(":", maxsplit=1)
-            headers[key.strip()] = value.strip()
-
-    if _header(headers, "Transfer-Encoding").lower() == "chunked":
-        body = _decode_chunked(body)
-    elif content_length := _header(headers, "Content-Length"):
-        body = _take_content_length(body, content_length)
-
-    return Response(status=status, headers=headers, body=body.decode("utf-8", errors="replace"))
-
-
-def _parse_status_line(line: str) -> int:
-    """Read the status code from a line like ``HTTP/1.1 200 OK``."""
-    parts = line.split(maxsplit=2)
-    min_status_parts = 2
-    if len(parts) < min_status_parts:
-        msg = f"Malformed status line: {line!r}"
-        raise HTTPError(msg)
-    return _plain_number(parts[1], f"Malformed status code in status line: {line!r}")
-
-
-def _plain_number(text: str, error_message: str, *, hexadecimal: bool = False) -> int:
-    """Read ``text`` as a plain run of digits (0-9, or 0-9 and a-f when ``hexadecimal``).
-
-    Python's ``int()`` is kinder than HTTP: it reads ``"-5"``, ``"+3"``,
-    ``"1_0"`` and ``" 7 "``, and in base 16 also ``"0x3"``. A size or a
-    status code in HTTP is only ever digits, so anything else is refused.
-
-    Raises:
-        HTTPError: With ``error_message``, if ``text`` is empty or holds
-            anything but those digits (or is too long for ``int`` to read).
-
-    """
-    if not is_plain_digits(text, hexadecimal=hexadecimal):
-        raise HTTPError(error_message)
-    try:
-        return int(text, 16 if hexadecimal else 10)
-    except ValueError:  # thousands of digits: past Python's int-reading limit
-        raise HTTPError(error_message) from None
-
-
-def _header(headers: dict[str, str], name: str) -> str:
-    """Look up a header, ignoring capital letters (``content-length`` == ``Content-Length``)."""
-    wanted = name.lower()
-    return next((value for key, value in headers.items() if key.lower() == wanted), "")
-
-
-def _take_content_length(body: bytes, content_length: str) -> bytes:
-    """Keep exactly the number of body bytes the server promised."""
-    length = _plain_number(content_length, f"Bad Content-Length: {content_length!r}")
-    if len(body) < length:
-        msg = f"Response ended early: expected {length} body bytes, got {len(body)}"
-        raise HTTPError(msg)
-    return body[:length]
-
-
-def _decode_chunked(body: bytes) -> bytes:
-    r"""Reassemble a ``Transfer-Encoding: chunked`` body.
-
-    Instead of saying the total size up front, the server sends the body in
-    pieces, each labelled with its size in hexadecimal, ending with a
-    zero-size piece -- like a delivery of numbered parcels where the last box
-    is empty to say "that's everything"::
-
-        5\r\nhello\r\n   <- 5 bytes
-        0\r\n\r\n        <- the end
-    """
-    result = bytearray()
-    position = 0
-    while True:
-        line_end = body.find(b"\r\n", position)
-        if line_end == -1:
-            msg = "Chunked response ended before the final chunk"
+    framing = response_body_framing(head, request_method=request_method)
+    if isinstance(framing, Length):
+        if len(body) < framing.size:
+            msg = f"Response ended early: expected {framing.size} body bytes, got {len(body)}"
             raise HTTPError(msg)
-        size_text = body[position:line_end].split(b";", 1)[0].strip()
-        # Only hex digits: a size like "-6" would send us backwards, round and round.
-        size = _plain_number(
-            size_text.decode("latin-1"), f"Bad chunk size: {size_text!r}", hexadecimal=True
-        )
-        if size == 0:
-            return bytes(result)
-        start = line_end + 2
-        chunk = body[start : start + size]
-        if len(chunk) < size:
-            msg = "Chunked response ended in the middle of a chunk"
-            raise HTTPError(msg)
-        result.extend(chunk)
-        position = start + size + 2  # skip the chunk and its trailing CRLF
+        body = body[: framing.size]
+    elif isinstance(framing, Chunked):
+        body = decode_chunked(body)
+    # Otherwise (UntilClose) the body is simply everything after the head.
+
+    return Response(
+        status=head.status,
+        headers=dict(head.headers),
+        body=body.decode("utf-8", errors="replace"),
+    )

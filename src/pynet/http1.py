@@ -353,7 +353,7 @@ def decode_chunked(body: bytes) -> bytes:
             return b"".join(pieces)
         data = body[pos : pos + size]
         if len(data) < size:
-            raise HttpParseError(_BAD_GATEWAY, "chunked body ended inside a chunk")
+            raise HttpParseError(_BAD_GATEWAY, "chunked body ended in the middle of a chunk")
         if body[pos + size : pos + size + 2] != b"\r\n":
             raise HttpParseError(_BAD_GATEWAY, "chunk data is not followed by CRLF")
         pieces.append(data)

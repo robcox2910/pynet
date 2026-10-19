@@ -7,7 +7,7 @@ from contextlib import contextmanager
 
 import pytest
 
-from pynet.errors import HTTPError, NetConnectionError
+from pynet.errors import HTTPError, HttpParseError, NetConnectionError
 from pynet.http import Response, _parse_response, _request_target, get, post
 from pynet.url import parse_url
 
@@ -207,6 +207,50 @@ class TestResponseParsingEdgeCases:
         raw = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\na\r\nhi"
         with pytest.raises(HTTPError, match="middle of a chunk"):
             _parse_response(raw)
+
+
+class TestStrictResponses:
+    """The client refuses what a careless (or hostile) server sends."""
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            pytest.param(b"HTTP/1.1 200 OK\nContent-Length: 2\n\nok", id="lf-only"),
+            pytest.param(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nContent-Length: 3\r\n\r\nok!",
+                id="conflicting-lengths",
+            ),
+            pytest.param(
+                b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n"
+                b"2\r\nok\r\n0\r\n\r\n",
+                id="cl-and-te",
+            ),
+            pytest.param(b"HTTP/1.1 200 OK\r\nBad Name: x\r\n\r\n", id="name-with-space"),
+        ],
+    )
+    def test_refused(self, raw: bytes) -> None:
+        """Refuse each ambiguous reply with an HttpParseError (an HTTPError)."""
+        with pytest.raises(HTTPError) as info:
+            _parse_response(raw)
+        assert isinstance(info.value, HttpParseError)
+
+    def test_head_request_has_no_body(self) -> None:
+        """Read no body after a reply to HEAD, whatever Content-Length says."""
+        raw = b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n"
+        assert _parse_response(raw, request_method="HEAD").body == ""
+
+    def test_head_that_never_ends_is_refused(self) -> None:
+        """Refuse a reply whose head has no blank line after it."""
+        with pytest.raises(HttpParseError, match="never ended"):
+            _parse_response(b"HTTP/1.1 200 OK\r\nX: y")
+
+    def test_request_bytes_go_through_the_strict_encoder(self) -> None:
+        """Refuse a header that would split the request before any socket opens."""
+        listener = socket.create_server(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        listener.close()
+        with pytest.raises(ValueError, match="CR, LF"):
+            get(f"http://127.0.0.1:{port}/", headers={"X": "a\r\nEvil: 1"})
 
 
 @contextmanager
