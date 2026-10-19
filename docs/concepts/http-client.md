@@ -2,9 +2,8 @@
 
 ## Writing and Mailing Letters
 
-We've learned about web servers (in PyWeb) -- they receive letters
-and send replies. Now we're on the **other side**: we're the one
-writing the letter and waiting for a reply.
+A web server receives letters and sends replies. A **client** is the
+other side: it writes the letter and waits for a reply.
 
 An HTTP client:
 1. **Builds a request** (the letter) -- method, URL, headers, body
@@ -60,6 +59,41 @@ If a reply is cut off -- fewer bytes than promised, or no final empty parcel --
 or the status line is nonsense, you get a clear `HTTPError` rather than half a
 page.
 
+## Strict by Design
+
+The client doesn't read replies itself. It hands them to
+[`pynet.http1`](http-messages.md), PyNet's shared HTTP/1.1 sorting room,
+and writes its requests with the same module. That module is strict on
+purpose, so the client **refuses**:
+
+- replies whose lines end in a bare LF instead of CR LF,
+- two `Content-Length` values that disagree,
+- `Content-Length` together with `Transfer-Encoding`,
+- header names with spaces (or other odd characters) in them,
+- a status that isn't three digits from 100 to 599.
+
+Each of those is a way for two programs to disagree about where a message
+ends, which is how request smuggling works (see
+[HTTP Messages](http-messages.md#why-bare-lf-and-cl-te-are-dangerous)).
+Every refusal is an `HttpParseError`, a kind of `HTTPError` with
+`.status == 502`, so `except HTTPError` still catches it.
+
+The same goes for what you send: a header value with a line break in it
+(`{"X": "a\r\nEvil: 1"}`) raises `ValueError` before anything leaves your
+computer, because it would split your request into two.
+
+A few real servers still send bare LFs. This teaching client chooses to
+refuse them rather than guess.
+
+### In Async Code
+
+`get` and `post` block. In code that runs on PyNet's event loop, open a
+connection with `pynet.streams.open_connection`, write a head made by
+`pynet.http1.encode_request_head`, and read the reply with
+`pynet.streams.read_response`. It reads the head and exactly the body
+(Content-Length, chunked, or until the server hangs up), never reads
+past the end of the reply, and refuses heads and bodies over its limits.
+
 ## What We Test
 
 - GET requests return a response with status and body.
@@ -69,6 +103,9 @@ page.
 - A tiny real server on a free port answers `get()` and `post()` over TCP.
 - Chunked bodies are reassembled; `Content-Length` counts bytes; cut-off
   replies and bad status lines raise `HTTPError`.
+- LF-only replies, conflicting lengths, CL + TE and bad header names are
+  refused, and a header that would split the request raises `ValueError`
+  before a socket opens.
 
 ## Next Up
 
@@ -76,5 +113,7 @@ Many modern APIs speak JSON. Head to [JSON Client](json-client.md)
 to learn how to talk to web APIs.
 
 ## See also
+
+- [HTTP Messages](http-messages.md) -- the strict format the client reads and writes with.
 
 - [PyWeb: requests](https://robcox2910.github.io/pyweb/concepts/requests/) -- the server that reads the letters this client sends.

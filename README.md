@@ -114,6 +114,7 @@ run(main())  # b'hello, phone line!'
 - **URL Parsing** -- Break apart web addresses into their components
 - **DNS Resolution** -- Translate hostnames into IP addresses
 - **HTTP Client** -- Send GET and POST requests over raw TCP sockets
+- **HTTP Messages** -- A hardened HTTP/1.1 format (`pynet.http1`): strict heads, Content-Length and chunked bodies, and `read_response` for async code
 - **JSON Client** -- Talk to web APIs with structured data
 - **Custom Errors** -- Clear error types for DNS, connection, and HTTP failures
 - **TCP** -- Reliable, ordered byte-stream delivery

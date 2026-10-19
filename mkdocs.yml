@@ -58,6 +58,7 @@ nav:
   - FTP: concepts/ftp.md
   - Heartbeats and Reconnect: concepts/heartbeats-and-reconnect.md
   - HTTP Client: concepts/http-client.md
+  - HTTP Messages: concepts/http-messages.md
   - JSON Client: concepts/json-client.md
   - Messaging: concepts/messaging.md
   - Our Loop vs asyncio: concepts/our-loop-vs-asyncio.md

@@ -56,6 +56,7 @@ and Python's `requests` library do under the hood.
 | **DNS Resolver** | Phone book lookup | Translate `example.com` → `93.184.216.34` |
 | **TCP Socket** | Telephone call | Connect, send, receive, close |
 | **HTTP Client** | Letter writing | Build requests, read responses |
+| **[HTTP Messages](concepts/http-messages.md)** | The sorting room | Read and write HTTP/1.1 heads strictly; frame bodies |
 | **JSON Client** | Structured letters | Talk to web APIs with JSON |
 | **TCP** | Registered mail | Reliable, ordered delivery with three-way handshake |
 | **UDP** | Shouting across a room | Fast, fire-and-forget datagrams |

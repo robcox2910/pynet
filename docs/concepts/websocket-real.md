@@ -32,6 +32,14 @@ Client                                         Server
   |======== from here on: WebSocket frames ========|
 ```
 
+!!! note "One strict parser"
+    `parse_http_head` reads both heads with PyNet's shared strict format,
+    [`pynet.http1`](http-messages.md), and the two builders write theirs
+    with its encoders. So an upgrade request with bare LFs, a folded line
+    or a header name with a space in it is refused with `HandshakeError`.
+    Anything after the first blank line (frame bytes that arrived early)
+    is left alone, and repeated headers are joined with `", "`.
+
 ## The Accept Key: "Yes, It's Really You"
 
 Why not just say "OK"? Because an old web server (or a cache) might
