@@ -11,6 +11,8 @@ low-water line. That pause is called **backpressure**.
 
 The same reader and writer work for TCP sockets (``open_connection``,
 ``start_server``) and for OS pipes (``pipe_reader``, ``pipe_writer``).
+``read_response`` reads one HTTP response off a reader, using the
+strict format in ``pynet.http1``.
 
 Rules worth knowing:
 
@@ -35,7 +37,22 @@ from collections.abc import Awaitable, Callable
 from types import TracebackType
 from typing import Any
 
-from pynet.errors import ConnectionClosedError, DNSError, NetConnectionError, PyNetError
+from pynet.errors import (
+    ConnectionClosedError,
+    DNSError,
+    HttpParseError,
+    NetConnectionError,
+    PyNetError,
+)
+from pynet.http1 import (
+    DEFAULT_MAX_HEADERS,
+    Chunked,
+    Length,
+    ResponseHead,
+    parse_chunk_size,
+    parse_response_head,
+    response_body_framing,
+)
 from pynet.loop.futures import Cancelled, Future
 from pynet.loop.reactor import ErrorContext, EventLoop, TimerHandle
 from pynet.loop.tasks import Task, get_running_loop
@@ -57,6 +74,11 @@ ACCEPT_PAUSE_MAX = 1.0  # ...doubling each time it fails again, up to this
 MISSING_FAMILY_ERRORS = frozenset({errno.EAFNOSUPPORT, errno.EADDRNOTAVAIL, errno.EPROTONOSUPPORT})
 CLOSED_MESSAGE = "connection is closed"
 LOST_MESSAGE = "connection closed before the buffered data was sent"
+DEFAULT_MAX_RESPONSE_BYTES = 1024 * 1024
+CHUNK_LINE_LIMIT = 4096
+_HEAD_END = b"\r\n\r\n"
+_CRLF = b"\r\n"
+_BAD_GATEWAY = 502
 
 type Handler = Callable[[StreamReader, StreamWriter], Awaitable[None]]
 type _AddrInfo = tuple[int, int, int, tuple[Any, ...]]
@@ -859,3 +881,86 @@ def pipe_writer(fd: int) -> StreamWriter:
     loop = get_running_loop()
     os.set_blocking(fd, False)
     return StreamWriter(_Transport(loop, fd))
+
+
+def _check_body_size(size: int, limit: int) -> None:
+    """Raise LimitOverrunError if a body of ``size`` bytes is over ``limit``."""
+    if size > limit:
+        message = f"response body of at least {size} bytes is over the limit of {limit}"
+        raise LimitOverrunError(message)
+
+
+async def _read_chunked(reader: StreamReader, max_body_bytes: int) -> bytes:
+    """Read a chunked body and its trailers, stopping right after the final blank line."""
+    pieces: list[bytes] = []
+    total = 0
+    while True:
+        line = await reader.read_until(_CRLF, limit=CHUNK_LINE_LIMIT)
+        size = parse_chunk_size(line[: -len(_CRLF)])
+        if size == 0:
+            break
+        # Check the size *before* reading, so a huge claimed size never
+        # becomes a huge read.
+        total += size
+        _check_body_size(total, max_body_bytes)
+        data = await reader.read_exactly(size + len(_CRLF))
+        if not data.endswith(_CRLF):
+            raise HttpParseError(_BAD_GATEWAY, "chunk data is not followed by CRLF")
+        pieces.append(data[:size])
+    for _ in range(DEFAULT_MAX_HEADERS + 1):
+        if await reader.read_until(_CRLF, limit=CHUNK_LINE_LIMIT) == _CRLF:
+            return b"".join(pieces)
+    raise HttpParseError(_BAD_GATEWAY, "too many trailer lines after the final chunk")
+
+
+async def _read_until_close(reader: StreamReader, max_body_bytes: int) -> bytes:
+    """Read until the other end hangs up, refusing a body over ``max_body_bytes``."""
+    pieces: list[bytes] = []
+    total = 0
+    while data := await reader.read(READ_CHUNK):
+        total += len(data)
+        _check_body_size(total, max_body_bytes)
+        pieces.append(data)
+    return b"".join(pieces)
+
+
+async def read_response(
+    reader: StreamReader,
+    *,
+    request_method: str = "GET",
+    max_head_bytes: int = DEFAULT_LIMIT,
+    max_body_bytes: int = DEFAULT_MAX_RESPONSE_BYTES,
+) -> tuple[ResponseHead, bytes]:
+    """Read exactly one HTTP response: its head, then its body.
+
+    The head is parsed by ``pynet.http1.parse_response_head`` and the
+    body is framed by ``response_body_framing``: a reply to ``HEAD``, a
+    1xx, a 204 and a 304 have no body; otherwise Content-Length, chunked
+    (with extensions and trailers) or "until the server hangs up". Nothing
+    past the end of the reply is read, so the connection can carry the
+    next one.
+
+    Args:
+        reader: Where the response arrives.
+        request_method: The method of the request this answers.
+        max_head_bytes: The longest head allowed, blank line included.
+        max_body_bytes: The largest body allowed.
+
+    Returns:
+        The parsed head and the body bytes.
+
+    Raises:
+        LimitOverrunError: If the head or the body is over its limit.
+        IncompleteReadError: If the connection ends in the middle.
+        HttpParseError: If the response breaks the format (status 502).
+
+    """
+    raw_head = await reader.read_until(_HEAD_END, limit=max_head_bytes)
+    head = parse_response_head(raw_head[: -len(_HEAD_END)])
+    framing = response_body_framing(head, request_method=request_method)
+    if isinstance(framing, Length):
+        _check_body_size(framing.size, max_body_bytes)
+        return head, await reader.read_exactly(framing.size)
+    if isinstance(framing, Chunked):
+        return head, await _read_chunked(reader, max_body_bytes)
+    return head, await _read_until_close(reader, max_body_bytes)
