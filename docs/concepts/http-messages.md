@@ -99,7 +99,7 @@ responses:
 | Content-Length | 1 to 18 plain ASCII digits (`²` and `+3` are not digits here). A comma list like `5, 5` is fine; repeats must agree. |
 | CL + TE | `Content-Length` together with `Transfer-Encoding` is refused. |
 | Status | Exactly three plain digits, from 100 to 599. The reason may be left out (`HTTP/1.1 204`). |
-| Writing | `encode_request_head` and `encode_response_head` refuse CR, LF and NUL anywhere, so nobody can split one message into two on the way out. |
+| Writing | `encode_request_head` and `encode_response_head` refuse CR, LF and NUL anywhere, so nobody can split one message into two on the way out. They also refuse header names that aren't tokens (`"Content-Length "` would write `Content-Length : 5`, which a lax reader might still obey), and `encode_request_head` refuses a target with a space, tab or other control character and any version but `HTTP/1.0` or `HTTP/1.1`. |
 
 ## How Long Is the Body?
 

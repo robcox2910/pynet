@@ -452,6 +452,13 @@ class TestEncodeRequestHead:
             ("GET", "/", [("X", "a\r\nEvil: 1")]),
             ("GET", "/", [("X\n", "a")]),
             ("GET", "/", [("X", "a\x00")]),
+            ("GET", "/", [("Bad Name", "x")]),
+            ("GET", "/", [("Host: evil", "x")]),
+            ("GET", "/", [("Content-Length ", "5")]),
+            ("GET", "/", [("", "x")]),
+            ("GET", "/a\tb", []),
+            ("GET", "/a\x01b", []),
+            ("GET", "/a\x7fb", []),
         ],
     )
     def test_refuses_splitting(
@@ -460,3 +467,20 @@ class TestEncodeRequestHead:
         """Refuse anything that could split one request into two."""
         with pytest.raises(ValueError, match=r"\S"):
             encode_request_head(method, target, headers)
+
+    @pytest.mark.parametrize("version", ["", "HTTP/1.1 X", "HTTP/2.0", "http/1.1"])
+    def test_refuses_odd_versions(self, version: str) -> None:
+        """Refuse a version that is not HTTP/1.0 or HTTP/1.1."""
+        with pytest.raises(ValueError, match="version"):
+            encode_request_head("GET", "/", [], version=version)
+
+    def test_http_10(self) -> None:
+        """Write an HTTP/1.0 request line when asked."""
+        assert encode_request_head("GET", "/", [], version="HTTP/1.0") == b"GET / HTTP/1.0\r\n\r\n"
+
+
+@pytest.mark.parametrize("name", ["Bad Name", "Host: evil", "Content-Length ", ""])
+def test_response_head_refuses_odd_header_names(name: str) -> None:
+    """Refuse a header name our own parser would refuse."""
+    with pytest.raises(ValueError, match="header name"):
+        encode_response_head(OK, "OK", [(name, "x")])

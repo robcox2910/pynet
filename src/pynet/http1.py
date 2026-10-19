@@ -100,6 +100,7 @@ _MAX_LENGTH_DIGITS = 18
 _TOKEN_CHARS = frozenset(string.ascii_letters + string.digits + "!#$%&'*+-.^_`|~")
 _LINE_BANNED = frozenset("\r\n\x00")
 _PADDING = " \t"
+_SPACE_CODE = 0x20
 _MIN_STATUS = 100
 _MAX_STATUS = 599
 
@@ -390,6 +391,24 @@ def _refuse_line_breaks(parts: tuple[str, ...], what: str) -> None:
             raise ValueError(msg)
 
 
+def _refuse_bad_names(headers: list[tuple[str, str]]) -> None:
+    """Raise ValueError unless every header name is one or more token characters.
+
+    A name like ``"Content-Length "`` or ``"Host: evil"`` can't split a
+    message, but it writes a line that strict parsers refuse and lax ones
+    may read differently -- two programs disagreeing again.
+    """
+    for name, _ in headers:
+        if not name or not all(ch in _TOKEN_CHARS for ch in name):
+            msg = f"header name must be token characters, got {name!r}"
+            raise ValueError(msg)
+
+
+def _is_control_or_space(ch: str) -> bool:
+    """Say whether ``ch`` is a control character, a space or DEL."""
+    return ord(ch) <= _SPACE_CODE or ch == "\x7f"
+
+
 def encode_request_head(
     method: str, target: str, headers: list[tuple[str, str]], *, version: str = "HTTP/1.1"
 ) -> bytes:
@@ -397,8 +416,11 @@ def encode_request_head(
 
     Raises:
         ValueError: If CR, LF or NUL appears anywhere (request splitting),
-            the method is not token characters, or the target is empty or
-            holds a space.
+            the method or a header name is not token characters, the
+            target is empty or holds a space, tab or other control
+            character, or the version is not ``HTTP/1.0`` or ``HTTP/1.1``.
+            A character outside latin-1 raises ``UnicodeEncodeError``, a
+            kind of ``ValueError``.
 
     """
     _refuse_line_breaks(
@@ -407,9 +429,13 @@ def encode_request_head(
     if not method or not all(ch in _TOKEN_CHARS for ch in method):
         msg = f"method must be token characters, got {method!r}"
         raise ValueError(msg)
-    if not target or " " in target:
-        msg = f"target must be non-empty with no spaces, got {target!r}"
+    if not target or any(_is_control_or_space(ch) for ch in target):
+        msg = f"target must be non-empty with no spaces or control characters, got {target!r}"
         raise ValueError(msg)
+    if version not in SUPPORTED_VERSIONS:
+        msg = f"version must be one of {sorted(SUPPORTED_VERSIONS)}, got {version!r}"
+        raise ValueError(msg)
+    _refuse_bad_names(headers)
     lines = [f"{method} {target} {version}", *(f"{k}: {v}" for k, v in headers), "", ""]
     return "\r\n".join(lines).encode("latin-1")
 
@@ -418,15 +444,17 @@ def encode_response_head(status: int, reason: str, headers: list[tuple[str, str]
     """Encode a status line and headers, ending with the blank line.
 
     Raises:
-        ValueError: If the status is not from 100 to 599, or CR, LF or NUL
+        ValueError: If the status is not from 100 to 599, CR, LF or NUL
             appears in the reason or any header -- which would let someone
-            split one response into two ("response splitting").
+            split one response into two ("response splitting") -- or a
+            header name is not token characters.
 
     """
     if not _MIN_STATUS <= status <= _MAX_STATUS:
         msg = f"status must be from {_MIN_STATUS} to {_MAX_STATUS}, got {status}"
         raise ValueError(msg)
     _refuse_line_breaks((reason, *(piece for pair in headers for piece in pair)), "response")
+    _refuse_bad_names(headers)
     lines = [f"HTTP/1.1 {status} {reason}", *(f"{k}: {v}" for k, v in headers), "", ""]
     return "\r\n".join(lines).encode("latin-1")
 
