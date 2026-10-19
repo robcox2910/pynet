@@ -12,6 +12,10 @@ Each test below says its rule in plain English in its docstring. The
 strategies at the top are recipes for making random inputs; each one is
 named for what it makes.
 
+The HTTP format properties (request and response heads written out and
+read back, Content-Length by the plain rules, junk refused only with
+``HttpParseError``) moved here from PyWeb with ``pynet.http1``.
+
 No test here opens a socket, starts a thread or sleeps: bytes travel
 through a ``PretendPipe`` (``tests/pretend_pipe.py``) that hands them over
 in exactly the chunks the test chose.
@@ -24,7 +28,13 @@ walk-through.
 import base64
 import binascii
 import contextlib
+import io
 import ipaddress
+import re
+import socket
+from http.client import HTTPResponse
+from typing import cast
+from urllib.parse import quote, urlencode
 
 import pytest
 from hypothesis import given
@@ -37,11 +47,27 @@ from pynet.errors import (
     FrameTooLargeError,
     HandshakeError,
     HTTPError,
+    HttpParseError,
     ProtocolError,
 )
 from pynet.framing import MAX_FRAME_SIZE, PEER_CLOSED_MESSAGE, encode_frame
 from pynet.http import _parse_response
+from pynet.http1 import (
+    KNOWN_METHODS,
+    SUPPORTED_VERSIONS,
+    RequestHead,
+    ResponseHead,
+    encode_chunk,
+    encode_response_head,
+    parse_request_head,
+    parse_response_head,
+    request_body_length,
+    response_body_framing,
+    split_target,
+    wants_keep_alive,
+)
 from pynet.messaging import Message, MessageDecoder, encode_message
+from pynet.streams import read_response
 from pynet.url import parse_url
 from pynet.ws import (
     MAX_CONTROL_PAYLOAD,
@@ -52,7 +78,7 @@ from pynet.ws import (
     parse_http_head,
 )
 from tests.pretend_pipe import FrameInbox, PretendPipe, pretend_reader, read_until_hang_up, run_now
-from tests.strategies import PROPERTY_TIMEOUT, chunks_of, messages
+from tests.strategies import PROPERTY_TIMEOUT, chunks_of, header_names, messages
 
 # A WebSocket payload over 125 bytes needs a longer length field, so test
 # payloads go a little past that; 64 KiB ones (the longest field) would
@@ -64,6 +90,55 @@ JUNK_PAYLOAD_LIMIT = 64
 WS_LIMIT = 1 << 20
 # An over-long octet has this many digits: past int()'s 4,300-digit limit.
 OVER_LONG_DIGITS = 5000
+
+# --- HTTP format constants ---------------------------------------------------
+# A head with a handful of headers finds the same bugs as one with a hundred,
+# and the limit (``DEFAULT_MAX_HEADERS``) is 100, so stay well under it.
+MOST_HEADERS = 8
+
+# The smallest and largest status any response may carry. ``http.client``
+# quietly skips over ``100 Continue`` replies (it's waiting for the real one),
+# so the standard-library round-trip starts at 200.
+FIRST_STATUS = 100
+FIRST_FINAL_STATUS = 200
+LAST_STATUS = 599
+
+# The only statuses a bad request head may be refused with: 400 (bad
+# request), 411 (length required), 431 (headers too big), 501 (unknown
+# method), 505 (bad version). A bad response is always 502 (bad gateway).
+REFUSALS = frozenset({400, 411, 431, 501, 505})
+BAD_REQUEST = 400
+BAD_GATEWAY = 502
+
+# Statuses with a body, for the read_response chunking property.
+STATUSES_WITH_A_BODY = [200, 201, 404, 500]
+
+# A Content-Length is 1 to 18 plain digits, the most pynet.http1 reads.
+PLAIN_DIGITS = re.compile(r"[0-9]{1,18}")
+
+# Bytes that look blank but aren't a space or a tab: vertical tab, form
+# feed, \x1c, "next line" (\x85) and the no-break space (\xa0).
+BLANK_LOOKALIKES = "\x0b\x0c\x1c\x85\xa0"
+
+# A damaged head gets at most this many random edits.
+MOST_EDITS = 4
+
+# Header lines that have tripped up web servers before: a folded line, two
+# framings at once, numbers too long or that disagree. Random bytes would
+# hardly ever spell one, so they're spliced into good heads on purpose.
+NASTY_LINES = [
+    " folded onto the line above",
+    "\tfolded with a tab",
+    "Transfer-Encoding: chunked",
+    "Content-Length: " + "9" * 19,
+    "Content-Length: 5, 6",
+    "Content-Length: -1",
+    "Connection: close, keep-alive",
+]
+
+# The headers that decide how a body is framed; the chunking property adds
+# its own, so random extra headers must not use these names.
+FRAMING_NAMES = frozenset({"content-length", "transfer-encoding"})
 
 pytestmark = PROPERTY_TIMEOUT  # see tests/strategies.py
 
@@ -202,6 +277,255 @@ def ipv4ish_text() -> st.SearchStrategy[str]:
     four_pieces = st.lists(octet_ish_text(), min_size=4, max_size=4)
     any_pieces = st.lists(octet_ish_text(), min_size=1, max_size=6)
     return (four_pieces | any_pieces).map(".".join)
+
+
+# --- HTTP format strategies --------------------------------------------------
+# header_names() lives in tests/strategies.py.
+
+
+def methods() -> st.SearchStrategy[str]:
+    """Pick one of the methods pynet.http1 knows: GET, POST, HEAD and friends."""
+    return st.sampled_from(sorted(KNOWN_METHODS))
+
+
+def versions() -> st.SearchStrategy[str]:
+    """Pick one of the HTTP versions pynet.http1 speaks: ``HTTP/1.0`` or ``HTTP/1.1``."""
+    return st.sampled_from(sorted(SUPPORTED_VERSIONS))
+
+
+def targets() -> st.SearchStrategy[str]:
+    """Make any request target: one word of any bytes, with no space, CR, LF or NUL."""
+    # The request line is three words split by single spaces, so a target
+    # can't hold a space; CR, LF and NUL are refused anywhere in a head.
+    # The head is read as latin-1, so every character is one byte (1-255).
+    letters = st.characters(min_codepoint=1, max_codepoint=0xFF, exclude_characters=" \r\n")
+    return st.text(alphabet=letters, min_size=1)
+
+
+def trim_spaces(text: str) -> str:
+    """Remove spaces and tabs from both ends, as HTTP does around a header value."""
+    return text.strip(" \t")
+
+
+def header_values() -> st.SearchStrategy[str]:
+    """Make any header value a message may carry: any bytes but CR, LF and NUL."""
+    # RFC 9110 section 5.5: spaces and tabs around a value are padding, not
+    # part of it, so the value itself never starts or ends with one. Other
+    # blank-looking bytes (form feed, \x85, a no-break space) *are* part of
+    # it. Random text hardly ever starts or ends with one, so sometimes one
+    # is stuck on each end on purpose.
+    letters = st.characters(min_codepoint=1, max_codepoint=0xFF, exclude_characters="\r\n")
+    ends = st.sampled_from(["", *BLANK_LOOKALIKES])
+    return st.tuples(ends, st.text(alphabet=letters), ends).map("".join).map(trim_spaces)
+
+
+def any_headers() -> st.SearchStrategy[list[tuple[str, str]]]:
+    """Make a short list of headers with any legal names and values, repeats and all."""
+    return st.lists(st.tuples(header_names(), header_values()), max_size=MOST_HEADERS)
+
+
+def request_heads() -> st.SearchStrategy[RequestHead]:
+    """Make any request head pynet.http1 accepts: method, target, version and a few headers."""
+    return st.builds(RequestHead, methods(), targets(), versions(), any_headers())
+
+
+def write_head(head: RequestHead) -> bytes:
+    """Write a request head out the way a browser would, without the final blank line."""
+    lines = [f"{head.method} {head.target} {head.version}"]
+    lines += [f"{name}: {value}" for name, value in head.headers]
+    return "\r\n".join(lines).encode("latin-1")
+
+
+def damage(draw: st.DrawFn, raw: bytes) -> bytes:
+    """Cut, swap or splice in a few random bytes at random places in ``raw``."""
+    damaged = bytearray(raw)
+    for _ in range(draw(st.integers(min_value=1, max_value=MOST_EDITS))):
+        start = draw(st.integers(min_value=0, max_value=len(damaged)))
+        cut = draw(st.integers(min_value=0, max_value=3))
+        damaged[start : start + cut] = draw(st.binary(max_size=3))
+    return bytes(damaged)
+
+
+def splice_nasty_line(draw: st.DrawFn, raw: bytes) -> bytes:
+    """Slip one well-known troublemaker line in after the first line of ``raw``."""
+    lines = raw.split(b"\r\n")
+    where = draw(st.integers(min_value=1, max_value=len(lines)))
+    lines.insert(where, draw(st.sampled_from(NASTY_LINES)).encode("latin-1"))
+    return b"\r\n".join(lines)
+
+
+@st.composite
+def damaged_heads(draw: st.DrawFn) -> bytes:
+    """Make a good request head, then cut, swap or splice in a few random bytes."""
+    return damage(draw, write_head(draw(request_heads())))
+
+
+@st.composite
+def heads_with_a_nasty_line(draw: st.DrawFn) -> bytes:
+    """Make a good request head with one well-known troublemaker line slipped in."""
+    return splice_nasty_line(draw, write_head(draw(request_heads())))
+
+
+def any_heads() -> st.SearchStrategy[bytes]:
+    """Make any bytes at all that might arrive as a request head, junk or nearly right."""
+    # Pure random bytes almost never get past the first word, so most of the
+    # time start from a good head and damage it, or slip a nasty line in.
+    return st.one_of(st.binary(), damaged_heads(), heads_with_a_nasty_line())
+
+
+def content_lengths() -> st.SearchStrategy[str]:
+    """Make a Content-Length value: digits, maybe padded, maybe a comma list like ``5, 5``."""
+    # Spaces and tabs are allowed padding; the blank lookalikes are not.
+    # "²" is a digit to Python's isdigit() but not to HTTP.
+    padding = st.sampled_from(["", " ", "\t", *BLANK_LOOKALIKES])
+    digits = st.text(alphabet="0123456789\u00b2", min_size=1, max_size=20)
+    one_number = st.tuples(padding, digits, padding).map("".join)
+    return st.lists(one_number, min_size=1, max_size=3).map(",".join)
+
+
+def reason_phrases() -> st.SearchStrategy[str]:
+    """Make a status line's reason: visible ASCII words, like ``Not Found``."""
+    # RFC 9110 section 15: the reason is human-readable text. Stick to
+    # visible ASCII, single spaces inside, so http.client reads it as-is.
+    word = st.text(alphabet=st.characters(min_codepoint=0x21, max_codepoint=0x7E), min_size=1)
+    return st.lists(word, max_size=3).map(" ".join)
+
+
+def response_header_values() -> st.SearchStrategy[str]:
+    """Make a response header value: visible ASCII, with single spaces inside."""
+    # http.client splits lines on more than CR and LF (form feed, \x85 and
+    # others), so the standard-library round-trip sticks to RFC 9110's plain
+    # "visible characters and spaces" (section 5.5) to compare like with like.
+    return reason_phrases()
+
+
+def response_headers() -> st.SearchStrategy[list[tuple[str, str]]]:
+    """Make a short list of plain response headers, repeats and all."""
+    pair = st.tuples(header_names(), response_header_values())
+    return st.lists(pair, max_size=MOST_HEADERS)
+
+
+def statuses() -> st.SearchStrategy[int]:
+    """Make any status a response may carry: 100 to 599."""
+    return st.integers(min_value=FIRST_STATUS, max_value=LAST_STATUS)
+
+
+@st.composite
+def written_response_heads(draw: st.DrawFn) -> bytes:
+    """Write out a good response head, without the final blank line."""
+    raw = encode_response_head(draw(statuses()), draw(reason_phrases()), draw(any_headers()))
+    return raw[: -len(b"\r\n\r\n")]
+
+
+@st.composite
+def damaged_response_heads(draw: st.DrawFn) -> bytes:
+    """Make a good response head, then damage it or slip in a troublemaker line."""
+    raw = draw(written_response_heads())
+    if draw(st.booleans()):
+        return damage(draw, raw)
+    return splice_nasty_line(draw, raw)
+
+
+def plain_texts() -> st.SearchStrategy[str]:
+    """Make any text that can be written as UTF-8: emoji, accents, ``?``, ``%``, ``+``..."""
+    # Lone surrogates (category Cs) can't be written in UTF-8 at all, so no
+    # URL could ever carry one.
+    return st.text(alphabet=st.characters(exclude_categories=("Cs",)))
+
+
+@st.composite
+def replies(draw: st.DrawFn) -> bytes:
+    """Write a whole response: a head, then a Content-Length body or a chunked one."""
+    extra = draw(
+        st.lists(
+            st.tuples(
+                header_names().filter(lambda name: name.lower() not in FRAMING_NAMES),
+                header_values(),
+            ),
+            max_size=MOST_HEADERS,
+        )
+    )
+    status = draw(st.sampled_from(STATUSES_WITH_A_BODY))
+    pieces = draw(st.lists(st.binary(min_size=1)))
+    body = b"".join(pieces)
+    if draw(st.booleans()):
+        head = encode_response_head(status, "", [*extra, ("Content-Length", str(len(body)))])
+        return head + body
+    head = encode_response_head(status, "", [*extra, ("Transfer-Encoding", "chunked")])
+    return head + b"".join(encode_chunk(piece) for piece in pieces) + encode_chunk(b"")
+
+
+# --- HTTP format helpers -----------------------------------------------------
+
+
+class FakeSocket:
+    """Just enough of a socket for ``http.client`` to read bytes we already have."""
+
+    def __init__(self, data: bytes) -> None:
+        """Remember the bytes the 'server' sent."""
+        self._data = data
+
+    def makefile(self, mode: str) -> io.BytesIO:
+        """Hand the bytes over as a file, which is all ``http.client`` needs."""
+        assert mode == "rb"
+        return io.BytesIO(self._data)
+
+
+def length_the_slow_way(values: list[str]) -> tuple[str, int]:
+    """Work out what Content-Length values mean by the plain rules of HTTP.
+
+    Split on commas, trim spaces and tabs (and nothing else), and every piece
+    must be 1 to 18 plain digits, all the same number. Otherwise: 400.
+    """
+    pieces = [piece.strip(" \t") for value in values for piece in value.split(",")]
+    if not all(PLAIN_DIGITS.fullmatch(piece) for piece in pieces):
+        return ("refused", BAD_REQUEST)
+    numbers = {int(piece) for piece in pieces}
+    return ("length", numbers.pop()) if len(numbers) == 1 else ("refused", BAD_REQUEST)
+
+
+def length_or_refusal(head: RequestHead) -> tuple[str, int]:
+    """Ask pynet.http1 for the body length: ``("length", n)``, or ``("refused", status)``."""
+    try:
+        return ("length", request_body_length(head))
+    except HttpParseError as refusal:
+        return ("refused", refusal.status)
+
+
+def read_or_refuse(raw: bytes) -> int | None:
+    """Read a request head the way a server does; return the refusal's status, or None.
+
+    It catches only ``HttpParseError``. Any other exception escapes and fails
+    the test, which is the point: a server only knows how to answer that one.
+    """
+    try:
+        head = parse_request_head(raw)
+        request_body_length(head)
+        split_target(head.target)
+        wants_keep_alive(head)
+    except HttpParseError as refusal:
+        return refusal.status
+    return None
+
+
+def read_response_head_or_refuse(raw: bytes, method: str) -> int | None:
+    """Read a response head the way a client does; return the refusal's status, or None.
+
+    Like ``read_or_refuse``, it catches only ``HttpParseError``.
+    """
+    try:
+        response_body_framing(parse_response_head(raw), request_method=method)
+    except HttpParseError as refusal:
+        return refusal.status
+    return None
+
+
+def read_reply(pieces: list[bytes]) -> tuple[ResponseHead, bytes]:
+    """Hand ``pieces`` over through a pretend pipe and read one response from it."""
+    pipe = PretendPipe()
+    for piece in pieces:
+        pipe.hand_over(piece)
+    return run_now(read_response(pretend_reader(pipe)))
 
 
 # --- Helpers -----------------------------------------------------------------
@@ -358,3 +682,79 @@ def test_url_parser_only_raises_value_error(raw: str) -> None:
 def test_ipv4_check_agrees_with_ipaddress(text: str) -> None:
     """is_valid_ipv4 says True exactly when Python's own ipaddress accepts the text."""
     assert is_valid_ipv4(text) == ipaddress_says_valid(text)
+
+
+# --- The HTTP format: heads written out read back the same -------------------
+
+
+@given(head=request_heads())
+def test_request_head_written_out_reads_back_the_same(head: RequestHead) -> None:
+    """Whatever request head you write out, reading it back gives the very same head."""
+    parsed = parse_request_head(write_head(head))
+    assert parsed == head
+    # Headers stay a list of pairs: repeats are kept, in the order they came,
+    # and each name keeps its own capital letters. ``repr`` checks that too.
+    assert repr(parsed) == repr(head)
+
+
+@given(status=statuses(), reason=reason_phrases(), headers=any_headers())
+def test_response_head_written_out_reads_back_the_same(
+    status: int, reason: str, headers: list[tuple[str, str]]
+) -> None:
+    """Whatever response head you write out, reading it back gives the very same head."""
+    raw = encode_response_head(status, reason, headers)
+    parsed = parse_response_head(raw[: -len(b"\r\n\r\n")])
+    assert parsed == ResponseHead("HTTP/1.1", status, reason, headers)
+
+
+@given(raw=any_heads())
+def test_any_bytes_give_a_head_or_http_parse_error(raw: bytes) -> None:
+    """Whatever bytes arrive, a server reads a request head or gets HttpParseError, nothing else."""
+    status = read_or_refuse(raw)
+    # A refusal is sent back as the answer, so it must be one the docs list.
+    assert status is None or status in REFUSALS
+
+
+@given(raw=st.binary() | damaged_response_heads(), method=methods())
+def test_any_bytes_give_a_response_head_or_http_parse_error(raw: bytes, method: str) -> None:
+    """Whatever bytes arrive, a client reads a response head or gets a 502 HttpParseError."""
+    status = read_response_head_or_refuse(raw, method)
+    assert status in {None, BAD_GATEWAY}
+
+
+@given(values=st.lists(content_lengths(), min_size=1, max_size=2))
+def test_content_length_follows_the_plain_rules(values: list[str]) -> None:
+    """Content-Length is read exactly as the plain rules of HTTP say, or refused."""
+    head = RequestHead("POST", "/", "HTTP/1.1", [("Content-Length", v) for v in values])
+    assert length_or_refusal(head) == length_the_slow_way(values)
+
+
+@given(
+    status=st.integers(min_value=FIRST_FINAL_STATUS, max_value=LAST_STATUS),
+    reason=reason_phrases(),
+    headers=response_headers(),
+)
+def test_response_head_reads_back_with_the_standard_library(
+    status: int, reason: str, headers: list[tuple[str, str]]
+) -> None:
+    """Python's own http.client reads back every status, reason and header we write."""
+    raw = encode_response_head(status, reason, headers)
+    reply = HTTPResponse(cast("socket.socket", FakeSocket(raw)))
+    reply.begin()
+    assert (reply.status, reply.reason) == (status, reason)
+    assert reply.getheaders() == headers
+
+
+@given(path=plain_texts(), query=st.lists(st.tuples(plain_texts(), plain_texts())))
+def test_quoted_target_splits_back_into_path_and_query(
+    path: str, query: list[tuple[str, str]]
+) -> None:
+    """A path and query escaped by Python's urllib split back into exactly what went in."""
+    target = quote("/" + path) + "?" + urlencode(query)
+    assert split_target(target) == ("/" + path, query)
+
+
+@given(reply=replies(), data=st.data())
+def test_read_response_survives_any_chunking(reply: bytes, data: st.DataObject) -> None:
+    """However the bytes of a reply are cut up, read_response reads the very same reply."""
+    assert read_reply(data.draw(chunks_of(reply))) == read_reply([reply])
