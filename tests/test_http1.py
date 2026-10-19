@@ -6,14 +6,23 @@ from pynet.errors import HTTPError
 from pynet.http1 import (
     KNOWN_METHODS,
     STATUS_REASONS,
+    Chunked,
     HttpParseError,
+    Length,
     RequestHead,
+    ResponseHead,
+    UntilClose,
     content_length,
+    decode_chunked,
     encode_chunk,
+    encode_request_head,
     encode_response_head,
     header_values,
+    parse_chunk_size,
     parse_request_head,
+    parse_response_head,
     request_body_length,
+    response_body_framing,
     split_target,
     wants_keep_alive,
 )
@@ -24,6 +33,12 @@ LENGTH_REQUIRED = 411
 HEADER_TOO_LARGE = 431
 NOT_IMPLEMENTED = 501
 BAD_VERSION = 505
+BAD_GATEWAY = 502
+NOT_FOUND = 404
+NO_CONTENT = 204
+NOT_MODIFIED = 304
+SWITCHING = 101
+TEN = 10
 FIVE = 5
 TOO_MANY = 101
 
@@ -288,3 +303,160 @@ def test_status_reasons_cover_the_series() -> None:
 def test_header_values_ignores_case() -> None:
     """Find every value of a header whatever the case of its name."""
     assert header_values([("X-A", "1"), ("x-a", "2"), ("B", "3")], "x-A") == ["1", "2"]
+
+
+class TestParseResponseHead:
+    """Test parse_response_head."""
+
+    def test_valid(self) -> None:
+        """Parse a status line and trim only spaces and tabs from values."""
+        assert parse_response_head(b"HTTP/1.1 404 Not Found\r\nX-A:  b ") == ResponseHead(
+            "HTTP/1.1", NOT_FOUND, "Not Found", [("X-A", "b")]
+        )
+
+    def test_reason_may_be_missing(self) -> None:
+        """Accept a status line with no reason phrase."""
+        assert parse_response_head(b"HTTP/1.1 204").reason == ""
+
+    def test_reason_may_hold_spaces_and_be_empty(self) -> None:
+        """Keep every word of the reason, and allow an empty one after the space."""
+        assert parse_response_head(b"HTTP/1.0 200 All  Good").reason == "All  Good"
+        assert parse_response_head(b"HTTP/1.1 200 ").reason == ""
+
+    def test_too_many_headers(self) -> None:
+        """Refuse more headers than allowed with 502."""
+        lines = [b"HTTP/1.1 200 OK"] + [b"X-%d: v" % i for i in range(TOO_MANY)]
+        with pytest.raises(HttpParseError, match="too many headers") as info:
+            parse_response_head(b"\r\n".join(lines))
+        assert info.value.status == BAD_GATEWAY
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            b"HTTP/1.1 200 OK\nX: a",
+            b"HTTP/1.1 200 OK\r\n folded",
+            b"HTTP/1.1 200 OK\r\nBad Name: x",
+            b"HTTP/1.1 20 OK",
+            b"HTTP/1.1 2000 OK",
+            b"HTTP/1.1 099 OK",
+            b"HTTP/1.1 600 OK",
+            b"HTTP/1.1 +20 OK",
+            b"HTTP/1.1 abc OK",
+            b"HTTP/2.0 200 OK",
+            b"GARBAGE",
+            b"",
+            b"HTTP/1.1 200 OK\r\nX: a\x00b",
+        ],
+    )
+    def test_refused_with_502(self, raw: bytes) -> None:
+        """Refuse every malformed response head with 502."""
+        with pytest.raises(HttpParseError) as info:
+            parse_response_head(raw)
+        assert info.value.status == BAD_GATEWAY
+
+
+def response(status: int, headers: list[tuple[str, str]]) -> ResponseHead:
+    """Build a response head with the given status and headers."""
+    return ResponseHead("HTTP/1.1", status, "", headers)
+
+
+class TestResponseFraming:
+    """Test response_body_framing."""
+
+    @pytest.mark.parametrize(
+        ("status", "headers", "method", "expected"),
+        [
+            (OK, [("Content-Length", "5")], "GET", Length(FIVE)),
+            (OK, [("Transfer-Encoding", "Chunked")], "GET", Chunked()),
+            (OK, [], "GET", UntilClose()),
+            (OK, [("Content-Length", "5")], "HEAD", Length(0)),
+            (NO_CONTENT, [("Content-Length", "5")], "GET", Length(0)),
+            (NOT_MODIFIED, [("Content-Length", "5")], "GET", Length(0)),
+            (SWITCHING, [], "GET", Length(0)),
+        ],
+    )
+    def test_table(
+        self,
+        status: int,
+        headers: list[tuple[str, str]],
+        method: str,
+        expected: Length | Chunked | UntilClose,
+    ) -> None:
+        """Pick the framing from the status, the headers and the request method."""
+        assert response_body_framing(response(status, headers), request_method=method) == expected
+
+    @pytest.mark.parametrize(
+        "headers",
+        [
+            [("Content-Length", "5"), ("Transfer-Encoding", "chunked")],
+            [("Transfer-Encoding", "gzip, chunked")],
+            [("Content-Length", "5, 6")],
+            [("Content-Length", "-1")],
+        ],
+    )
+    def test_refused_with_502(self, headers: list[tuple[str, str]]) -> None:
+        """Refuse ambiguous or unsupported framing with 502."""
+        with pytest.raises(HttpParseError) as info:
+            response_body_framing(response(OK, headers), request_method="GET")
+        assert info.value.status == BAD_GATEWAY
+
+
+class TestDecodeChunked:
+    """Test parse_chunk_size and decode_chunked."""
+
+    def test_extensions_upper_hex_and_trailers(self) -> None:
+        """Ignore extensions and trailers and read upper-case hex."""
+        body = b"5;n=v\r\nhello\r\nA\r\n0123456789\r\n0\r\nX-T: a\r\n\r\n"
+        assert decode_chunked(body) == b"hello0123456789"
+
+    def test_chunk_size(self) -> None:
+        """Read a padded size with an extension."""
+        assert parse_chunk_size(b"a ;x=y") == TEN
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            b"zz\r\nhi\r\n0\r\n\r\n",
+            b"-6\r\n",
+            b"0x3\r\nabc\r\n0\r\n\r\n",
+            b"5\r\nhel",
+            b"2\r\nhiXX0\r\n\r\n",
+            b"2\r\nhi\r\n",
+            b"1" * 17 + b"\r\n",
+        ],
+    )
+    def test_refused_with_502(self, body: bytes) -> None:
+        """Refuse bad sizes, truncated chunks and a missing final chunk."""
+        with pytest.raises(HttpParseError, match="chunk") as info:
+            decode_chunked(body)
+        assert info.value.status == BAD_GATEWAY
+
+
+class TestEncodeRequestHead:
+    """Test encode_request_head."""
+
+    def test_bytes(self) -> None:
+        """Write the request line, the headers and the blank line."""
+        assert (
+            encode_request_head("GET", "/a?b=1", [("Host", "x")])
+            == b"GET /a?b=1 HTTP/1.1\r\nHost: x\r\n\r\n"
+        )
+
+    @pytest.mark.parametrize(
+        ("method", "target", "headers"),
+        [
+            ("GET", "/a b", []),
+            ("GET", "", []),
+            ("G ET", "/", []),
+            ("GET", "/\r\n", []),
+            ("GET", "/", [("X", "a\r\nEvil: 1")]),
+            ("GET", "/", [("X\n", "a")]),
+            ("GET", "/", [("X", "a\x00")]),
+        ],
+    )
+    def test_refuses_splitting(
+        self, method: str, target: str, headers: list[tuple[str, str]]
+    ) -> None:
+        """Refuse anything that could split one request into two."""
+        with pytest.raises(ValueError, match=r"\S"):
+            encode_request_head(method, target, headers)

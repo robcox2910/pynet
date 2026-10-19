@@ -30,14 +30,24 @@ __all__ = [
     "KNOWN_METHODS",
     "STATUS_REASONS",
     "SUPPORTED_VERSIONS",
+    "BodyFraming",
+    "Chunked",
     "HttpParseError",
+    "Length",
     "RequestHead",
+    "ResponseHead",
+    "UntilClose",
     "content_length",
+    "decode_chunked",
     "encode_chunk",
+    "encode_request_head",
     "encode_response_head",
     "header_values",
+    "parse_chunk_size",
     "parse_request_head",
+    "parse_response_head",
     "request_body_length",
+    "response_body_framing",
     "split_target",
     "wants_keep_alive",
 ]
@@ -79,6 +89,12 @@ _LENGTH_REQUIRED = 411
 _HEADERS_TOO_LARGE = 431
 _NOT_IMPLEMENTED = 501
 _BAD_VERSION = 505
+_BAD_GATEWAY = 502
+_FIRST_FINAL_STATUS = 200
+_NO_CONTENT = 204
+_NOT_MODIFIED = 304
+_STATUS_DIGITS = 3
+_MAX_CHUNK_SIZE_DIGITS = 16
 _REQUEST_LINE_PARTS = 3
 _MAX_LENGTH_DIGITS = 18
 _TOKEN_CHARS = frozenset(string.ascii_letters + string.digits + "!#$%&'*+-.^_`|~")
@@ -96,6 +112,36 @@ class RequestHead:
     target: str
     version: str
     headers: list[tuple[str, str]]
+
+
+@dataclass(frozen=True)
+class ResponseHead:
+    """A parsed status line plus headers."""
+
+    version: str
+    status: int
+    reason: str
+    headers: list[tuple[str, str]]
+
+
+@dataclass(frozen=True)
+class Length:
+    """A body of exactly ``size`` bytes (Content-Length, or no body at all)."""
+
+    size: int
+
+
+@dataclass(frozen=True)
+class Chunked:
+    """A body sent as chunks, ended by a size-0 chunk."""
+
+
+@dataclass(frozen=True)
+class UntilClose:
+    """A body that runs until the server closes the connection."""
+
+
+type BodyFraming = Length | Chunked | UntilClose
 
 
 def _split_head(raw: bytes, status: int) -> tuple[str, list[str]]:
@@ -200,6 +246,120 @@ def request_body_length(head: RequestHead) -> int:
     return 0 if length is None else length
 
 
+def parse_response_head(raw: bytes, *, max_headers: int = DEFAULT_MAX_HEADERS) -> ResponseHead:
+    """Parse a response head (everything before the blank line).
+
+    The rules for lines and headers are the request parser's. The status
+    must be exactly three plain digits from 100 to 599; the reason may be
+    missing (``HTTP/1.1 204``).
+
+    Raises:
+        HttpParseError: With 502 for anything malformed: the server, not
+            the caller, broke the rules.
+
+    """
+    status_line, header_lines = _split_head(raw, _BAD_GATEWAY)
+    version, sep, rest = status_line.partition(" ")
+    if not sep or not version.startswith("HTTP/"):
+        raise HttpParseError(_BAD_GATEWAY, f"Malformed status line: {status_line!r}")
+    if version not in SUPPORTED_VERSIONS:
+        raise HttpParseError(_BAD_GATEWAY, f"Unsupported version in status line: {status_line!r}")
+    code, _, reason = rest.partition(" ")
+    if (
+        len(code) != _STATUS_DIGITS
+        or not is_plain_digits(code)
+        or not _MIN_STATUS <= int(code) <= _MAX_STATUS
+    ):
+        msg = f"Malformed status code in status line: {status_line!r}"
+        raise HttpParseError(_BAD_GATEWAY, msg)
+    if len(header_lines) > max_headers:
+        raise HttpParseError(_BAD_GATEWAY, "too many headers")
+    headers = [_parse_header_line(line, _BAD_GATEWAY) for line in header_lines]
+    return ResponseHead(version, int(code), reason, headers)
+
+
+def response_body_framing(head: ResponseHead, *, request_method: str) -> BodyFraming:
+    """Decide how the body after a response head is framed.
+
+    A reply to HEAD, a 1xx, a 204 and a 304 never have a body, whatever
+    their headers say. Otherwise a single ``chunked`` Transfer-Encoding
+    gives ``Chunked()``, a Content-Length gives ``Length(n)`` and neither
+    gives ``UntilClose()``.
+
+    Raises:
+        HttpParseError: With 502 for Content-Length and Transfer-Encoding
+            together, any Transfer-Encoding other than ``chunked``, or a
+            bad Content-Length.
+
+    """
+    if (
+        request_method == "HEAD"
+        or head.status < _FIRST_FINAL_STATUS
+        or head.status in {_NO_CONTENT, _NOT_MODIFIED}
+    ):
+        return Length(0)
+    lengths = header_values(head.headers, "content-length")
+    encodings = header_values(head.headers, "transfer-encoding")
+    if lengths and encodings:
+        raise HttpParseError(_BAD_GATEWAY, "both Content-Length and Transfer-Encoding")
+    if encodings:
+        tokens = [t.strip(_PADDING).lower() for value in encodings for t in value.split(",")]
+        if tokens != ["chunked"]:
+            raise HttpParseError(_BAD_GATEWAY, f"unsupported Transfer-Encoding {encodings!r}")
+        return Chunked()
+    try:
+        length = content_length(lengths)
+    except HttpParseError as exc:
+        raise HttpParseError(_BAD_GATEWAY, str(exc)) from exc
+    return UntilClose() if length is None else Length(length)
+
+
+def parse_chunk_size(line: bytes) -> int:
+    """Read the size from one chunk-size line (without its CRLF).
+
+    Anything after ``;`` is a chunk extension and is ignored. The size is
+    1 to 16 plain hex digits, padded only by spaces and tabs.
+
+    Raises:
+        HttpParseError: With 502 if the size is not plain hex digits.
+
+    """
+    size_text = line.split(b";", 1)[0].decode("latin-1").strip(_PADDING)
+    if not is_plain_digits(size_text, hexadecimal=True) or len(size_text) > _MAX_CHUNK_SIZE_DIGITS:
+        raise HttpParseError(_BAD_GATEWAY, f"invalid chunk size line: {line!r}")
+    return int(size_text, 16)
+
+
+def decode_chunked(body: bytes) -> bytes:
+    """Join the chunks of a chunked body.
+
+    Each chunk is a size line, the data and a CRLF; a size-0 chunk ends
+    the body and whatever follows it (trailers) is ignored.
+
+    Raises:
+        HttpParseError: With 502 for a bad size, a truncated chunk, data
+            not followed by CRLF, or a missing final chunk.
+
+    """
+    pieces: list[bytes] = []
+    pos = 0
+    while True:
+        end = body.find(b"\r\n", pos)
+        if end == -1:
+            raise HttpParseError(_BAD_GATEWAY, "chunked body has no final chunk")
+        size = parse_chunk_size(body[pos:end])
+        pos = end + 2
+        if size == 0:
+            return b"".join(pieces)
+        data = body[pos : pos + size]
+        if len(data) < size:
+            raise HttpParseError(_BAD_GATEWAY, "chunked body ended inside a chunk")
+        if body[pos + size : pos + size + 2] != b"\r\n":
+            raise HttpParseError(_BAD_GATEWAY, "chunk data is not followed by CRLF")
+        pieces.append(data)
+        pos += size + 2
+
+
 def split_target(target: str) -> tuple[str, list[tuple[str, str]]]:
     """Split a request target into a decoded path and query pairs."""
     if not target.startswith("/"):
@@ -228,6 +388,30 @@ def _refuse_line_breaks(parts: tuple[str, ...], what: str) -> None:
         if any(ch in _LINE_BANNED for ch in part):
             msg = f"CR, LF and NUL are not allowed in a {what} head: {part!r}"
             raise ValueError(msg)
+
+
+def encode_request_head(
+    method: str, target: str, headers: list[tuple[str, str]], *, version: str = "HTTP/1.1"
+) -> bytes:
+    """Encode a request line and headers, ending with the blank line.
+
+    Raises:
+        ValueError: If CR, LF or NUL appears anywhere (request splitting),
+            the method is not token characters, or the target is empty or
+            holds a space.
+
+    """
+    _refuse_line_breaks(
+        (method, target, version, *(piece for pair in headers for piece in pair)), "request"
+    )
+    if not method or not all(ch in _TOKEN_CHARS for ch in method):
+        msg = f"method must be token characters, got {method!r}"
+        raise ValueError(msg)
+    if not target or " " in target:
+        msg = f"target must be non-empty with no spaces, got {target!r}"
+        raise ValueError(msg)
+    lines = [f"{method} {target} {version}", *(f"{k}: {v}" for k, v in headers), "", ""]
+    return "\r\n".join(lines).encode("latin-1")
 
 
 def encode_response_head(status: int, reason: str, headers: list[tuple[str, str]]) -> bytes:
