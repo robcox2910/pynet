@@ -116,7 +116,10 @@ three shapes:
   carry a body.
 - `Chunked()`: the body comes in parcels, each labelled with its size in
   hexadecimal, ending with a parcel of size `0`. Extensions after a `;`
-  and trailer headers after the last parcel are allowed and skipped.
+  and trailer headers after the last parcel are allowed and skipped, but
+  a bare CR, LF or NUL inside them is refused, just as in a head: a
+  reader that ends a line at a lone LF would otherwise see a different
+  end of the message.
   Only a single `chunked` encoding is accepted; anything else (such as
   `gzip, chunked`) is refused.
 - `UntilClose()`: neither header is there, so the body runs until the

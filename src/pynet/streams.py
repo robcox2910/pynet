@@ -49,6 +49,7 @@ from pynet.http1 import (
     Chunked,
     Length,
     ResponseHead,
+    check_trailer_line,
     parse_chunk_size,
     parse_response_head,
     response_body_framing,
@@ -908,8 +909,10 @@ async def _read_chunked(reader: StreamReader, max_body_bytes: int) -> bytes:
             raise HttpParseError(_BAD_GATEWAY, "chunk data is not followed by CRLF")
         pieces.append(data[:size])
     for _ in range(DEFAULT_MAX_HEADERS + 1):
-        if await reader.read_until(_CRLF, limit=CHUNK_LINE_LIMIT) == _CRLF:
+        line = await reader.read_until(_CRLF, limit=CHUNK_LINE_LIMIT)
+        if line == _CRLF:
             return b"".join(pieces)
+        check_trailer_line(line[: -len(_CRLF)])
     raise HttpParseError(_BAD_GATEWAY, "too many trailer lines after the final chunk")
 
 

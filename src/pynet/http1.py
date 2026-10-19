@@ -37,6 +37,7 @@ __all__ = [
     "RequestHead",
     "ResponseHead",
     "UntilClose",
+    "check_trailer_line",
     "content_length",
     "decode_chunked",
     "encode_chunk",
@@ -99,6 +100,7 @@ _REQUEST_LINE_PARTS = 3
 _MAX_LENGTH_DIGITS = 18
 _TOKEN_CHARS = frozenset(string.ascii_letters + string.digits + "!#$%&'*+-.^_`|~")
 _LINE_BANNED = frozenset("\r\n\x00")
+_LINE_BANNED_BYTES = (b"\r", b"\n", b"\x00")
 _PADDING = " \t"
 _SPACE_CODE = 0x20
 _MIN_STATUS = 100
@@ -318,28 +320,54 @@ def response_body_framing(head: ResponseHead, *, request_method: str) -> BodyFra
 def parse_chunk_size(line: bytes) -> int:
     """Read the size from one chunk-size line (without its CRLF).
 
-    Anything after ``;`` is a chunk extension and is ignored. The size is
-    1 to 16 plain hex digits, padded only by spaces and tabs.
+    Anything after ``;`` is a chunk extension and is ignored, but a bare
+    CR, LF or NUL anywhere in the line is refused, as in a head. The size
+    is 1 to 16 plain hex digits, followed only by spaces and tabs (RFC
+    9112 allows padding before the ``;``, never before the size).
 
     Raises:
-        HttpParseError: With 502 if the size is not plain hex digits.
+        HttpParseError: With 502 if the size is not plain hex digits or
+            the line holds a bare CR, LF or NUL.
 
     """
-    size_text = line.split(b";", 1)[0].decode("latin-1").strip(_PADDING)
+    if any(banned in line for banned in _LINE_BANNED_BYTES):
+        raise HttpParseError(_BAD_GATEWAY, f"bare CR, LF or NUL in a chunk size line: {line!r}")
+    size_text = line.split(b";", 1)[0].decode("latin-1").rstrip(_PADDING)
     if not is_plain_digits(size_text, hexadecimal=True) or len(size_text) > _MAX_CHUNK_SIZE_DIGITS:
         raise HttpParseError(_BAD_GATEWAY, f"invalid chunk size line: {line!r}")
     return int(size_text, 16)
+
+
+def check_trailer_line(line: bytes) -> None:
+    """Refuse one trailer line (without its CRLF) that holds a bare CR, LF or NUL.
+
+    Raises:
+        HttpParseError: With 502 if it does.
+
+    """
+    if any(banned in line for banned in _LINE_BANNED_BYTES):
+        raise HttpParseError(_BAD_GATEWAY, "bare CR, LF or NUL in a trailer after the final chunk")
+
+
+def _check_trailers(rest: bytes) -> None:
+    """Check each trailer line in ``rest``, up to the blank line that ends them."""
+    pos = 0
+    while (end := rest.find(b"\r\n", pos)) > pos:
+        check_trailer_line(rest[pos:end])
+        pos = end + 2
 
 
 def decode_chunked(body: bytes) -> bytes:
     """Join the chunks of a chunked body.
 
     Each chunk is a size line, the data and a CRLF; a size-0 chunk ends
-    the body and whatever follows it (trailers) is ignored.
+    the body. The trailer lines after it are thrown away, but each one is
+    checked for a bare CR, LF or NUL, as a head's lines are.
 
     Raises:
         HttpParseError: With 502 for a bad size, a truncated chunk, data
-            not followed by CRLF, or a missing final chunk.
+            not followed by CRLF, a bare CR, LF or NUL in a trailer, or a
+            missing final chunk.
 
     """
     pieces: list[bytes] = []
@@ -351,6 +379,7 @@ def decode_chunked(body: bytes) -> bytes:
         size = parse_chunk_size(body[pos:end])
         pos = end + 2
         if size == 0:
+            _check_trailers(body[pos:])
             return b"".join(pieces)
         data = body[pos : pos + size]
         if len(data) < size:

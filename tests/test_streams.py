@@ -857,6 +857,17 @@ class TestReadResponse:
             run_now(read_response(reply_reader(reply)))
         assert info.value.status == BAD_GATEWAY
 
+    @pytest.mark.parametrize(
+        "tail",
+        [b"5;\nx\r\nhello\r\n0\r\n\r\n", b"0\r\nX: a\nY: b\r\n\r\n", b"0\r\nX: \x00\r\n\r\n"],
+    )
+    def test_bare_line_breaks_in_chunk_lines(self, tail: bytes) -> None:
+        """Refuse a bare CR, LF or NUL in a chunk extension or a trailer with 502."""
+        reply = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + tail
+        with pytest.raises(HttpParseError) as info:
+            run_now(read_response(reply_reader(reply)))
+        assert info.value.status == BAD_GATEWAY
+
     def test_body_over_limit(self) -> None:
         """Refuse a Content-Length over the limit before reading the body."""
         reader = reply_reader(b"HTTP/1.1 200 OK\r\nContent-Length: 17\r\n\r\n")

@@ -410,8 +410,9 @@ class TestDecodeChunked:
         assert decode_chunked(body) == b"hello0123456789"
 
     def test_chunk_size(self) -> None:
-        """Read a padded size with an extension."""
+        """Read a size padded before its extension."""
         assert parse_chunk_size(b"a ;x=y") == TEN
+        assert parse_chunk_size(b"a\t") == TEN
 
     @pytest.mark.parametrize(
         "body",
@@ -423,6 +424,13 @@ class TestDecodeChunked:
             b"2\r\nhiXX0\r\n\r\n",
             b"2\r\nhi\r\n",
             b"1" * 17 + b"\r\n",
+            b"5;\nx\r\nhello\r\n0\r\n\r\n",
+            b"5;a\rb\r\nhello\r\n0\r\n\r\n",
+            b"5;\x00\r\nhello\r\n0\r\n\r\n",
+            b" 5\r\nhello\r\n0\r\n\r\n",
+            b"5\r\nhello\r\n0\r\nX: a\nY: b\r\n\r\n",
+            b"5\r\nhello\r\n0\r\nX: a\rb\r\n\r\n",
+            b"5\r\nhello\r\n0\r\nX: \x00\r\n\r\n",
         ],
     )
     def test_refused_with_502(self, body: bytes) -> None:
