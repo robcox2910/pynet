@@ -33,6 +33,7 @@ WS_VERSION = "13"
 
 _SWITCHING_PROTOCOLS = 101
 _HEAD_END = b"\r\n\r\n"
+_CRLF = b"\r\n"
 _UPGRADE_WORD = "upgrade"
 _WEBSOCKET_WORD = "websocket"
 
@@ -168,9 +169,9 @@ def parse_http_head(raw: bytes) -> tuple[str, str, dict[str, str]]:
       status_code, headers)``, both strings, e.g. ``("HTTP/1.1", "101", ...)``.
 
     Header names are lower-cased and repeated headers are joined with
-    ``", "``. The terminating blank line may be present or absent, and
-    anything after it (frame bytes that arrived early) is ignored. The
-    head is read by ``pynet.http1``, so it follows the strict rules:
+    ``", "``. The terminating blank line may be present or absent (a
+    head may also end in a single CRLF), and anything after it (frame
+    bytes that arrived early) is ignored. The head is read by ``pynet.http1``, so it follows the strict rules:
     CRLF line endings only, no folded lines, token-only header names.
 
     Args:
@@ -184,6 +185,7 @@ def parse_http_head(raw: bytes) -> tuple[str, str, dict[str, str]]:
 
     """
     head, _, _ = raw.partition(_HEAD_END)
+    head = head.removesuffix(_CRLF)  # a head cut just before its blank line
     if not head.isascii():
         msg = "HTTP head is not ASCII"
         raise HandshakeError(msg)

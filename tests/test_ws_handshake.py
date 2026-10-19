@@ -166,6 +166,11 @@ class TestParseHead:
         _, _, headers = parse_http_head(b"GET / HTTP/1.1\r\nHost: a")
         assert headers == {"host": "a"}
 
+    def test_with_a_single_trailing_crlf(self) -> None:
+        """Accept a head that ends in one CRLF but no blank line."""
+        _, _, headers = parse_http_head(b"GET / HTTP/1.1\r\nHost: a\r\n")
+        assert headers == {"host": "a"}
+
     def test_duplicates_joined(self) -> None:
         """Join repeated headers with a comma and space."""
         _, _, headers = parse_http_head(b"GET / HTTP/1.1\r\nX: a\r\nx: b\r\n\r\n")
