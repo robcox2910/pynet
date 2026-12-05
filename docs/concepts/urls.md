@@ -1,3 +1,8 @@
+---
+title: "Build your own URL parser in Python: the address on the envelope"
+description: "How a web address is put together (scheme, host, port, path, query and fragment) and how to take one apart in Python."
+---
+
 # URLs
 
 ## The Address on the Envelope
@@ -60,7 +65,7 @@ If there's no scheme at all, PyNet assumes `http`.
 - Query parameters are parsed into a dictionary.
 - Missing parts get sensible defaults.
 
-## Next Up
+## What's Next
 
 We have the address. Now we need to look up the actual phone number.
 Head to [DNS](dns.md).

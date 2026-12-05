@@ -51,32 +51,36 @@ markdown_extensions:
 nav:
   - Home: index.md
   - "Tutorial: Build Your Own": tutorial.md
-  - URLs: concepts/urls.md
-  - DNS: concepts/dns.md
-  - HTTP Client: concepts/http-client.md
-  - JSON Client: concepts/json-client.md
-  - TCP: concepts/tcp.md
-  - UDP: concepts/udp.md
-  - WebSocket: concepts/websocket.md
-  - SMTP: concepts/smtp.md
-  - FTP: concepts/ftp.md
-  - Ping (ICMP): concepts/ping.md
-  - Base64: concepts/base64.md
-  - TLS Handshake: concepts/tls.md
-  - The Event Loop: concepts/event-loop.md
-  - Timers: concepts/timers.md
-  - Tasks and Await: concepts/tasks-and-await.md
-  - Cancellation and Timeouts: concepts/cancellation-and-timeouts.md
-  - "Sync Primitives -- Pistol, Conveyor Belt, Key and Car Park": concepts/sync-primitives.md
-  - "Worker Threads: Sending a Slow Errand to a Helper": concepts/threads.md
-  - The Self-Pipe Trick: concepts/self-pipe-trick.md
-  - "Subprocesses: Helpers and Baby Monitors": concepts/subprocesses.md
-  - "Streams: Water Pipes with a Tap": concepts/streams.md
-  - Framing: concepts/framing.md
-  - Messaging: concepts/messaging.md
-  - Heartbeats and Reconnect: concepts/heartbeats-and-reconnect.md
-  - "WebSocket, For Real": concepts/websocket-real.md
-  - Our Loop vs asyncio: concepts/our-loop-vs-asyncio.md
+  - "Path 1: How the Protocols Work":
+      - URLs: concepts/urls.md
+      - DNS: concepts/dns.md
+      - HTTP Client: concepts/http-client.md
+      - JSON Client: concepts/json-client.md
+      - TCP: concepts/tcp.md
+      - UDP: concepts/udp.md
+      - WebSocket: concepts/websocket.md
+      - SMTP: concepts/smtp.md
+      - FTP: concepts/ftp.md
+      - Ping (ICMP): concepts/ping.md
+      - Base64: concepts/base64.md
+      - TLS Handshake: concepts/tls.md
+  - "Path 2: Real Networking":
+      - The Event Loop: concepts/event-loop.md
+      - Timers: concepts/timers.md
+      - Tasks and Await: concepts/tasks-and-await.md
+      - Cancellation and Timeouts: concepts/cancellation-and-timeouts.md
+      - Sync Primitives: concepts/sync-primitives.md
+      - Worker Threads: concepts/threads.md
+      - The Self-Pipe Trick: concepts/self-pipe-trick.md
+      - Subprocesses: concepts/subprocesses.md
+      - Streams: concepts/streams.md
+      - Framing: concepts/framing.md
+      - Messaging: concepts/messaging.md
+      - Heartbeats: concepts/heartbeats-and-reconnect.md
+      - Reconnecting: concepts/reconnecting.md
+      - "WebSocket, For Real": concepts/websocket-real.md
+      - WebSocket Frames: concepts/websocket-frames.md
+      - Our Loop vs asyncio: concepts/our-loop-vs-asyncio.md
   - Property Testing: property-testing.md
   # series-nav:start
   - The series:

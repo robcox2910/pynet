@@ -1,3 +1,8 @@
+---
+title: "Build your own WebSocket simulation in Python: a phone call, not letters"
+description: "How a WebSocket upgrades an HTTP request into a two-way connection, and what frames and opcodes are, simulated in Python."
+---
+
 # WebSocket
 
 ## A Phone Call (Not Letters)
@@ -74,7 +79,7 @@ Encoding a frame into actual bytes is a great exercise to try yourself.
 This page is a simulation. To see the real opening handshake, read
 [WebSocket, For Real](websocket-real.md).
 
-## Next Up
+## What's Next
 
 We've covered real-time connections. What about email?
 Head to [SMTP](smtp.md).

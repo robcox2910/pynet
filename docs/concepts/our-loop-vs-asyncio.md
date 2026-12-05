@@ -21,8 +21,8 @@ many extras that a learner does not need on day one.
 ```
    Go-kart (pynet.loop)             Factory car (asyncio)
   ┌─────────────────────┐          ┌─────────────────────────────┐
-  │ engine: select()    │          │ engine: select / epoll /    │
-  │ wheel:  Task        │          │         kqueue / IOCP       │
+  │ engine: selectors   │          │ engine: selectors, or IOCP  │
+  │ wheel:  Task        │          │         on Windows          │
   │ brake:  Cancelled   │          │ wheel:  Task, TaskGroup     │
   │ no roof, no radio   │          │ brake:  CancelledError      │
   └─────────────────────┘          │ roof (TLS), radio (many     │
@@ -30,47 +30,19 @@ many extras that a learner does not need on day one.
                                    └─────────────────────────────┘
 ```
 
-## Side by Side
+## Words to Know
 
-Every name in the left column is a real public name you can import from
-`pynet.loop`, `pynet.streams` or `pynet.process`.
+- `asyncio` is the event loop that comes with Python. Real programs use
+  it (or something built on it).
+- The standard library is everything that comes with Python, with
+  nothing extra to install.
+- An ecosystem is all the other libraries that work with something.
+  Many libraries are written to work with `asyncio`.
 
-| Idea | PyNet | asyncio |
-|------|-------|---------|
-| The waiter | `EventLoop` | the event loop (`asyncio.get_running_loop()`) |
-| Start the waiter | `run(main())` | `asyncio.run(main())` |
-| A promise | `Future` | `asyncio.Future` |
-| A running coroutine | `Task`, made by `spawn(coro)` | `asyncio.Task`, made by `asyncio.create_task(coro)` |
-| Stopped on purpose | `Cancelled` | `asyncio.CancelledError` |
-| Nap | `sleep(seconds)` | `asyncio.sleep(seconds)` |
-| Time limit on a block | `async with timeout(seconds):` | `async with asyncio.timeout(seconds):` |
-| Time limit on one await | `wait_for(aw, seconds)` | `asyncio.wait_for(aw, seconds)` |
-| Many at once | `gather(*aws, return_exceptions=...)` | `asyncio.gather(*aws, return_exceptions=...)` |
-| Event, Lock, Semaphore, Queue | `Event`, `Lock`, `Semaphore`, `Queue` | the same four names in `asyncio` |
-| Blocking call in a thread | `run_in_thread(fn, *args)` | `asyncio.to_thread(fn, *args)` |
-| Read from a socket | `StreamReader` | `asyncio.StreamReader` |
-| Write to a socket | `StreamWriter` | `asyncio.StreamWriter` |
-| Connect | `open_connection(host, port)` | `asyncio.open_connection(host, port)` |
-| Serve | `start_server(handler, host, port)` | `asyncio.start_server(handler, host, port)` |
-| Run a child program | `create_process(args)` | `asyncio.create_subprocess_exec(*args)` |
-| Read exactly n bytes | `read_exactly(n)` | `readexactly(n)` |
-| Read up to a separator | `read_until(sep)` | `readuntil(sep)` |
+## Try It
 
-A few differences worth noticing:
-
-- Our `Task` is made with `spawn`, not `create_task`.
-- Our `gather` and `wait_for` are plain `async def` functions, and
-  cancelling a `gather` cancels every child it started.
-- `create_process` takes a list (`["echo", "hi"]`), and gives you pipes
-  as `StreamReader`/`StreamWriter` objects plus `kill_group` for stopping
-  a child and everything it started.
-- `run()` installs the child watcher for you (see
-  [The Self-Pipe Trick](self-pipe-trick.md) and
-  [Subprocesses](subprocesses.md)).
-
-## The Same Program, Twice
-
-This program runs on both loops. Only the imports and two names change.
+The same program, run on both loops. Only the imports and two names
+change.
 
 ```python
 import asyncio
@@ -110,7 +82,47 @@ Output:
 ['car done', 'a done', 'b done']
 ```
 
-## What asyncio Adds That We Skipped
+## How It Works
+
+### Side by Side
+
+Every name in the left column is a real public name you can import from
+`pynet.loop`, `pynet.streams` or `pynet.process`.
+
+| Idea | PyNet | asyncio |
+|------|-------|---------|
+| The waiter | `EventLoop` | the event loop (`asyncio.get_running_loop()`) |
+| Start the waiter | `run(main())` | `asyncio.run(main())` |
+| A promise | `Future` | `asyncio.Future` |
+| A running coroutine | `Task`, made by `spawn(coro)` | `asyncio.Task`, made by `asyncio.create_task(coro)` |
+| Stopped on purpose | `Cancelled` | `asyncio.CancelledError` |
+| Nap | `sleep(seconds)` | `asyncio.sleep(seconds)` |
+| Time limit on a block | `async with timeout(seconds):` | `async with asyncio.timeout(seconds):` |
+| Time limit on one await | `wait_for(aw, seconds)` | `asyncio.wait_for(aw, seconds)` |
+| Many at once | `gather(*aws, return_exceptions=...)` | `asyncio.gather(*aws, return_exceptions=...)` |
+| Event, Lock, Semaphore, Queue | `Event`, `Lock`, `Semaphore`, `Queue` | the same four names in `asyncio` |
+| Blocking call in a thread | `run_in_thread(fn, *args)` | `asyncio.to_thread(fn, *args)` |
+| Read from a socket | `StreamReader` | `asyncio.StreamReader` |
+| Write to a socket | `StreamWriter` | `asyncio.StreamWriter` |
+| Connect | `open_connection(host, port)` | `asyncio.open_connection(host, port)` |
+| Serve | `start_server(handler, host, port)` | `asyncio.start_server(handler, host, port)` |
+| Run a child program | `create_process(args)` | `asyncio.create_subprocess_exec(*args)` |
+| Read exactly n bytes | `read_exactly(n)` | `readexactly(n)` |
+| Read up to a separator | `read_until(sep)` | `readuntil(sep)` |
+
+A few differences worth noticing:
+
+- Our `Task` is made with `spawn`, not `create_task`.
+- Our `gather` and `wait_for` are plain `async def` functions, and
+  cancelling a `gather` cancels every child it started.
+- `create_process` takes a list (`["echo", "hi"]`), and gives you pipes
+  as `StreamReader`/`StreamWriter` objects plus `kill_group` for stopping
+  a child and everything it started.
+- `run()` installs the child watcher for you (see
+  [The Self-Pipe Trick](self-pipe-trick.md) and
+  [Subprocesses](subprocesses.md)).
+
+### What asyncio Adds That We Skipped
 
 The factory car has features we left out on purpose, to keep the
 go-kart small enough to read in an afternoon:
@@ -120,8 +132,8 @@ go-kart small enough to read in an afternoon:
   streams are plain TCP; the [TLS](tls.md) page is a separate
   simulation of the handshake.
 - **Windows.** asyncio has a "proactor" loop built on Windows I/O
-  completion ports. PyNet is macOS and Linux only (it uses `select`,
-  POSIX signals and process groups).
+  completion ports (IOCP). PyNet is macOS and Linux only (it uses
+  POSIX signals and process groups, which Windows does not have).
 - **Faster engines.** asyncio can swap in other loops, such as the
   C-based `uvloop`, and its own loop has C-accelerated parts for `Future`
   and `Task`. Ours is plain Python, written to be read, not raced.
@@ -144,7 +156,7 @@ go-kart small enough to read in an afternoon:
 Building the go-kart shows that none of these is magic: each one is
 "a bit more of the same ideas".
 
-## When to Use
+## Why Does This Matter?
 
 - Use **PyNet's loop** to learn, to read, and to experiment. Put a
   `print` inside the reactor and watch it work.
@@ -154,11 +166,12 @@ Building the go-kart shows that none of these is magic: each one is
 ## What We Test
 
 Each name in the table above is exercised by the loop, streams and
-process test suites. The "Same Program, Twice" snippet was run on both
+process test suites. The "Try It" program was run on both
 loops and printed the output shown.
 
-## Next Up
+## What's Next
 
 That is the end of the real-networking path. Go back to the
-[Event Loop](event-loop.md) and watch the waiter again with new eyes, or
-open the examples in `examples/` and run them.
+[home page](../index.md) to pick another page, re-read
+[The Event Loop](event-loop.md) with new eyes, or open the examples in
+`examples/` and run them.

@@ -1,3 +1,8 @@
+---
+title: "Build your own ping in Python: knocking on the door"
+description: "How ping checks that a computer is reachable with ICMP echo requests and replies, and what round-trip time means."
+---
+
 # Ping (ICMP)
 
 ## Knocking on the Door
@@ -58,7 +63,7 @@ system.)
 - A reply carries the same sequence number as its request.
 - A reply records the round-trip time; a request has none.
 
-## Next Up
+## What's Next
 
 We've been sending text. But what about binary data like images?
 Head to [Base64](base64.md).

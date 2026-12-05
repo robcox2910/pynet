@@ -1,3 +1,8 @@
+---
+title: "Build your own Base64 encoder in Python: photos in an email"
+description: "How Base64 turns any bytes into safe text characters, why email and the web use it, and how to encode and decode in Python."
+---
+
 # Base64
 
 ## Encoding Photos for Email
@@ -62,7 +67,7 @@ bytes.
 - Padding is added correctly for different input lengths.
 - Empty input produces empty output.
 
-## Next Up
+## What's Next
 
 We can encode data for safe transmission. But how do we make the
 transmission itself secure? Head to [TLS](tls.md).

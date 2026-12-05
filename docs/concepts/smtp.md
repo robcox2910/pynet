@@ -1,3 +1,8 @@
+---
+title: "Build your own SMTP session in Python: writing a postcard"
+description: "How computers send email with SMTP: the HELO, MAIL FROM, RCPT TO and DATA conversation, simulated in Python."
+---
+
 # SMTP
 
 ## Writing a Postcard
@@ -72,6 +77,6 @@ separates the email's headers (like `Subject:`) from its body, and
 - The SMTP session starts with `HELO`, has `MAIL FROM`, `RCPT TO`,
   the subject and the body, and ends with `QUIT`.
 
-## Next Up
+## What's Next
 
 SMTP sends emails. FTP sends files. Head to [FTP](ftp.md).

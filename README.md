@@ -1,6 +1,8 @@
 # PyNet
 
-**An educational networking library built from scratch in Python.**
+Build your own networking library in Python, from web addresses and DNS to a home-made event loop, real sockets, messaging and WebSockets.
+
+Part of the [From scratch in Python](https://robcox2910.github.io/) series.
 
 ## Telephones for Computers
 
@@ -126,15 +128,15 @@ run(main())  # b'hello, phone line!'
 - **Ping/ICMP** -- Echo request and reply messages (simulated)
 - **Base64** -- Encode and decode binary data as text
 - **TLS** -- How a client and server agree on a cipher (simulated)
-- **Event Loop** -- A from-scratch `select`-based loop with timers, tasks,
+- **Event Loop** -- A from-scratch loop built on Python's `selectors` with timers, tasks,
   `await`, cancellation, timeouts, and sync primitives (Event, Queue, Lock,
   Semaphore)
 - **Real TCP Streams** -- Non-blocking `start_server` and `open_connection`
-  with backpressure
+  with back-pressure
 - **Subprocesses** -- Run many commands at once and kill whole process groups
 - **Framing and Messaging** -- Length-prefixed frames and request/reply/push
   messages with binary attachments
-- **Heartbeats and Reconnect** -- Ping/pong liveness checks and redialling
+- **Heartbeats and Reconnecting** -- Ping/pong liveness checks and redialling
   with exponential backoff and jitter
 - **Real WebSocket** -- RFC 6455 handshake, frames, and live connections
 - **CLI Tool** -- A short demo of URL parsing and a DNS lookup
