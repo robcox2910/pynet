@@ -36,20 +36,34 @@ Now both sides can send messages anytime.
 ```python
 from pynet.websocket import WebSocketFrame, make_handshake
 
-# The upgrade request
+# The upgrade request: plain HTTP text asking to switch.
 handshake = make_handshake("example.com", "/chat")
+print(handshake)
+# GET /chat HTTP/1.1
+# Host: example.com
+# Upgrade: websocket
+# Connection: Upgrade
+# Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==
+# Sec-WebSocket-Version: 13
 
 # A text message frame
 frame = WebSocketFrame.text("Hello!")
 print(frame.opcode)   # 1 (text)
-print(frame.payload)  # "Hello!"
+print(frame.payload)  # Hello!
 ```
+
+A **frame** is one message on a WebSocket. Its **opcode** is a small
+number that says what kind of frame it is: 1 for text, 2 for binary
+data, 8 for "goodbye", and 9 and 10 for ping and pong. The key here is
+the example key from the WebSocket standard (RFC 6455); a real client
+picks a random one each time.
 
 ## What We Test
 
 - Handshake request is valid HTTP with upgrade headers.
-- Text frames carry the right opcode and payload.
-- Close frames use the close opcode and an empty payload.
+- Text frames carry the right opcode and payload, and close, binary,
+  ping and pong frames use their own opcodes.
+- A frame can't be changed after it's made.
 
 In PyNet a `WebSocketFrame` is a simple data holder (opcode + payload);
 it does not serialise itself to the real over-the-wire binary format.

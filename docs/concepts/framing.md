@@ -28,6 +28,10 @@ message protocol built on top of PyNet.
  \_____ frame 1 _____/ \__ frame 2 _/ \_____ frame 3 _____/
 ```
 
+The size is **big-endian**: the biggest part of the number comes
+first, the way we write 1,234 with the thousands first. The **payload**
+is the message itself.
+
 ## Using It
 
 ```python
@@ -86,8 +90,9 @@ run(main())
 
 ## When to Use
 
-Any time you send discrete messages over TCP: chat, RPC, the PyNet
-message protocol. (Line-based text protocols can use `read_until`
+Any time you send separate messages over TCP: chat, RPC (remote
+procedure calls, where one program asks another to run a function), the
+PyNet message protocol. (Line-based text protocols can use `read_until`
 instead.)
 
 ## What We Test

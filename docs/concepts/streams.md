@@ -18,8 +18,10 @@ A network connection is a **water pipe** between two programs.
 
 ## How It Works
 
-Everything is non-blocking. The loop only watches a file descriptor
-while somebody actually needs it:
+Everything is non-blocking: no call ever stops the whole program to
+wait. A **file descriptor** (fd) is the small number the operating
+system uses to name an open file, pipe or network connection. The loop
+only watches a file descriptor while somebody actually needs it:
 
 - **Reading.** `read`, `read_exactly` and `read_until` look in the
   reader's `bytearray` buffer first. If there is not enough, the reader
@@ -57,7 +59,8 @@ Some house rules:
   `drain()` or `write()` raises `ConnectionClosedError` -- and so does a
   `drain()` that was already waiting, whoever found the reset. The reader sees
   a reset as plain EOF (bytes already buffered are still handed over).
-- **EOF.** `read()` returns `b""` at EOF. `read_exactly(n)` and
+- **EOF.** EOF (end of file) means the other side has finished
+  sending. `read()` returns `b""` at EOF. `read_exactly(n)` and
   `read_until(sep)` raise `IncompleteReadError`, whose `.partial` holds
   the bytes that did arrive. `read_until` raises `LimitOverrunError` if
   the answer would be longer than `limit` (64 KiB by default), leaving

@@ -22,7 +22,8 @@ The `=` at the end is padding (when the input isn't a multiple of 3).
 
 - **Email attachments** -- images and files are Base64-encoded
 - **Data URLs** -- `<img src="data:image/png;base64,iVBOR...">`
-- **API tokens** -- JWT tokens are Base64-encoded JSON
+- **API tokens** -- JWTs (JSON Web Tokens) carry JSON encoded with
+  Base64url, a close cousin that swaps `+` and `/` for `-` and `_`
 - **HTTP Basic Auth** -- `Authorization: Basic dXNlcjpwYXNz`
 
 ## Base64 in PyNet
@@ -31,27 +32,31 @@ The `=` at the end is padding (when the input isn't a multiple of 3).
 text string, and returns a safe Base64 string:
 
 ```python
-from pynet.base64 import b64_encode, b64_decode
+from pynet.base64 import b64_decode, b64_decode_bytes, b64_encode
 
 # Encode real binary bytes -- e.g. the first bytes of a PNG file.
-b64_encode(bytes([0x89, 0x50, 0x4E]))   # "iVBO"
+print(b64_encode(bytes([0x89, 0x50, 0x4E])))  # iVBO
 
 # Encode text (converted to UTF-8 bytes for you).
 encoded = b64_encode("Hello, world!")
-# "SGVsbG8sIHdvcmxkIQ=="
+print(encoded)  # SGVsbG8sIHdvcmxkIQ==
 
 # Decode back to text.
-decoded = b64_decode(encoded)
-# "Hello, world!"
+print(b64_decode(encoded))  # Hello, world!
+
+# Decode back to raw bytes, for things that aren't text, like a photo.
+print(b64_decode_bytes("iVBO"))  # b'\x89PN'
 ```
 
-Note: this from-scratch `b64_decode` returns a **text** string, so it
-round-trips text perfectly. Recovering the raw bytes of a photo (having
-`b64_decode` return `bytes`) is a great exercise to try yourself.
+`b64_decode` gives you a **text** string, and `b64_decode_bytes` gives
+you the raw **bytes**. UTF-8 is the usual way of turning text into
+bytes.
 
 ## What We Test
 
-- Encoding then decoding text returns the original.
+- Encoding then decoding text returns the original, and
+  `b64_decode_bytes` gives back every possible byte value unchanged.
+- Broken Base64 input raises an error.
 - Raw bytes (such as a PNG header) encode to the expected Base64.
 - Known test vectors produce the expected output.
 - Padding is added correctly for different input lengths.

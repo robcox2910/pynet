@@ -13,6 +13,10 @@ When you send registered mail, the post office:
 - **Ordered** -- packets arrive in the right order (even if the network scrambles them)
 - **Connection-based** -- you "dial" first (three-way handshake), then talk
 
+SYN is short for "synchronise" and ACK for "acknowledge". Each side
+says which number its packets will start counting from, and confirms
+the other side's number.
+
 ```
 Client                Server
   │── SYN ──────────────►│   "Can we talk?"
@@ -31,7 +35,7 @@ from pynet.tcp import TCPConnection, TCPState
 conn = TCPConnection()
 packets = conn.handshake()
 # packets = (SYN, SYN-ACK, ACK)  -- a tuple of three TCPPackets
-print(conn.state)  # TCPState.ESTABLISHED
+print(conn.state)  # ESTABLISHED
 ```
 
 ## What We Test
@@ -45,10 +49,11 @@ print(conn.state)  # TCPState.ESTABLISHED
 
 ## See It for Real
 
-This page simulates TCP with plain objects. To open real, non-blocking
+This page simulates TCP with plain objects: no real network is used. To open real, non-blocking
 TCP connections on our own event loop, see [Streams](streams.md).
 
 ## Next Up
 
-TCP is reliable but slow. What if speed matters more?
+TCP is reliable, but all that checking takes extra time. What if speed
+matters more?
 Head to [UDP](udp.md).

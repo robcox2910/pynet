@@ -10,35 +10,41 @@ understand:
 {"name": "Alice", "score": 95, "active": true}
 ```
 
-A **JSON client** sends JSON data and reads JSON replies. It's how
-mobile apps talk to servers, how weather apps get forecasts, and how
-almost every modern web service works.
+JSON (JavaScript Object Notation) looks a lot like a Python dictionary.
+A **JSON client** sends JSON data and reads JSON replies. Many mobile
+apps, weather apps and other web services talk to their servers this
+way. A web service that programs talk to like this is called an
+**API** (Application Programming Interface).
 
 ## JSON Client in PyNet
+
+`api.example.com` below is a pretend address, so this shows the shape
+of the calls rather than something you can run as it is. Swap in a real
+`http://` JSON API to try it.
 
 ```python
 from pynet.json_client import json_get, json_post
 
-# GET a JSON API
+# GET a JSON API: the reply comes back as a Python dict.
 data = json_get("http://api.example.com/users/1")
-# {"name": "Alice", "age": 25}
+# for example: {'name': 'Alice', 'age': 25}
 
-# POST JSON data
+# POST JSON data: PyNet turns the dict into JSON text for you.
 result = json_post("http://api.example.com/users", {
     "name": "Bob",
     "age": 30
 })
-# {"id": 2, "status": "created"}
+# for example: {'id': 2, 'status': 'created'}
 ```
 
 ## What We Test
 
-- GET requests parse JSON responses into dicts.
-- POST requests serialize dicts to JSON and send them.
-- Non-JSON responses raise clear errors.
+- JSON replies, including empty and nested ones, become dicts.
+- A reply that isn't JSON, or is JSON but not an object (`{...}`),
+  raises an `HTTPError`.
 
 ## Next Up
 
-You've learned every layer of networking! From URLs to DNS to HTTP
-to JSON APIs. These are the same tools that power every app, website,
-and connected device in the world.
+You've followed a web request from the address, through DNS, to HTTP
+and JSON. Underneath HTTP is TCP, which makes sure every byte arrives.
+Head to [TCP](tcp.md) to see how.

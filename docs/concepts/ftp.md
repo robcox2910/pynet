@@ -41,11 +41,26 @@ session = build_ftp_session(commands)
 print(session)
 ```
 
+Output:
+
+```
+USER alice
+PASS secret
+LIST
+RETR readme.txt
+QUIT
+```
+
+This is a simulation: PyNet writes out the control-channel commands
+but doesn't connect to an FTP server or open a data channel. Each
+command line ends with `\r\n` (a carriage return and a new line), the
+line ending most network protocols use. The numbers in the picture
+above, like `331` and `230`, are the server's reply codes.
+
 ## What We Test
 
-- FTP commands format correctly.
-- Sessions follow the right sequence.
-- Commands include arguments when provided.
+- FTP commands format correctly, with or without an argument.
+- Sessions keep the commands in order, separated by `\r\n`.
 
 ## Next Up
 

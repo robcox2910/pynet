@@ -31,16 +31,23 @@ one. Web pages use TCP because you need every byte of the HTML.
 from pynet.udp import create_datagram
 
 dg = create_datagram("Hello!", dest_port=9000, source_port=5000)
-print(dg.data)  # "Hello!"
+print(dg.data)       # Hello!
+print(dg.dest_port)  # 9000
 ```
+
+A **datagram** is one self-contained UDP message, like a single shout.
+This is a simulation: `create_datagram` builds the message but doesn't
+send it anywhere.
 
 ## What We Test
 
-- Messages can be sent and received.
-- No connection setup is needed.
-- Messages include the sender's address.
+- A datagram keeps its source port, destination port and data, and
+  can't be changed afterwards.
+- Two datagrams with the same fields are equal.
+- The source port defaults to 0, and empty data is allowed.
 
 ## Next Up
 
-HTTP opens and closes a connection for each request. What if you
-want to keep talking? Head to [WebSocket](websocket.md).
+With HTTP the client asks and the server answers, one question at a
+time. What if both sides want to keep talking? Head to
+[WebSocket](websocket.md).

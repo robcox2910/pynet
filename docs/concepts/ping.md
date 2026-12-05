@@ -8,7 +8,9 @@ home. If not, something's wrong.
 
 **Ping** does exactly this for computers. It sends a tiny "are you
 there?" message and waits for a reply. If the reply comes back, the
-server is alive. The time it takes is the **latency**.
+server is alive. The time it takes to get there and back is the
+**round-trip time** (RTT), and it's a good measure of **latency**: how
+long the network makes you wait.
 
 ```
 You:    "Ping! Are you there?" ──────►  Server
@@ -23,7 +25,8 @@ echo request contains:
 
 - **Type**: 8 (echo request) or 0 (echo reply)
 - **Code**: 0
-- **Checksum**: Error detection
+- **Checksum**: a number worked out from the message, so the receiver
+  can spot if it got damaged on the way
 - **Identifier**: Which ping session this belongs to
 - **Sequence**: Which ping in the series (1st, 2nd, 3rd...)
 
@@ -43,12 +46,17 @@ print(reply.msg_type)  # 0 (echo reply)
 print(reply.rtt_ms)    # 12.5
 ```
 
+This is a simulation: PyNet's `PingMessage` holds the type, sequence
+number and round-trip time, but doesn't send real ICMP packets.
+(Sending those often needs special permission from the operating
+system.)
+
 ## What We Test
 
 - Echo requests have type 8.
 - Echo replies have type 0.
-- Sequence numbers increment.
-- Round-trip time is recorded.
+- A reply carries the same sequence number as its request.
+- A reply records the round-trip time; a request has none.
 
 ## Next Up
 
