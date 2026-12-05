@@ -33,7 +33,7 @@ but the concept is the same: look up a name, get a number.
 from pynet.dns import resolve
 
 ip = resolve("example.com")
-# "93.184.216.34"
+# a string like "104.20.23.154" (the real answer can change over time)
 ```
 
 Our educational DNS resolver uses Python's `socket.getaddrinfo` under
