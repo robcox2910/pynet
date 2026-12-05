@@ -1,3 +1,8 @@
+---
+title: "Build your own UDP datagrams in Python: shouting across a room"
+description: "What UDP is, how it differs from TCP, and when fast fire-and-forget messages are the right choice."
+---
+
 # UDP
 
 ## Shouting Across a Room
@@ -46,7 +51,7 @@ send it anywhere.
 - Two datagrams with the same fields are equal.
 - The source port defaults to 0, and empty data is allowed.
 
-## Next Up
+## What's Next
 
 With HTTP the client asks and the server answers, one question at a
 time. What if both sides want to keep talking? Head to

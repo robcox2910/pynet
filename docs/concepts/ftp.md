@@ -1,3 +1,8 @@
+---
+title: "Build your own FTP session in Python: sending packages"
+description: "How FTP moves files with a control channel and a data channel: logging in, listing and fetching files, simulated in Python."
+---
+
 # FTP
 
 ## Sending Packages vs Letters
@@ -62,6 +67,6 @@ above, like `331` and `230`, are the server's reply codes.
 - FTP commands format correctly, with or without an argument.
 - Sessions keep the commands in order, separated by `\r\n`.
 
-## Next Up
+## What's Next
 
 How do you know if a server is even there? Head to [Ping](ping.md).

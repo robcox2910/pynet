@@ -1,3 +1,8 @@
+---
+title: "Property testing PyNet: however the bytes are cut"
+description: "How PyNet uses property-based tests with Hypothesis to check its rules on lots of made-up inputs, however the bytes are cut up, explained with a scissor-happy postman."
+---
+
 # Property Testing (However the Bytes Are Cut)
 
 ## The Scissor-Happy Postman
@@ -347,3 +352,8 @@ masking: "masking any bytes twice with the same 4-byte key gives them back"
 Then break `apply_mask` on purpose, say by using only the first three
 bytes of the key, and see what Hypothesis shrinks it to. Does your
 round-trip notice? What second property would?
+
+## What's Next
+
+Back to the [home page](index.md) to pick another page, or try the
+[tutorial](tutorial.md) if you have not built your own yet.

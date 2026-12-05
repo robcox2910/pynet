@@ -1,3 +1,8 @@
+---
+title: "Build your own DNS lookup in Python: the internet's phone book"
+description: "How DNS turns a name like example.com into an IP address, explained with a phone book and a small Python resolver."
+---
+
 # DNS
 
 ## The Phone Book
@@ -61,7 +66,7 @@ can't be found raises a `DNSError`.
   many or too few parts, numbers over 255, leading zeros, and digits
   from other alphabets.
 
-## Next Up
+## What's Next
 
 We have the address and the phone number. Time to make the call.
 Head to [HTTP Client](http-client.md).

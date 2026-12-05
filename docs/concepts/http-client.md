@@ -1,3 +1,8 @@
+---
+title: "Build your own HTTP client in Python: writing and posting letters"
+description: "How an HTTP client builds a request, sends it over TCP and reads the reply, including Content-Length and chunked bodies."
+---
+
 # HTTP Client
 
 ## Writing and Mailing Letters
@@ -75,11 +80,11 @@ page.
 - Chunked bodies are reassembled; `Content-Length` counts bytes; cut-off
   replies and bad status lines raise `HTTPError`.
 
-## Next Up
+## What's Next
 
 Many modern APIs speak JSON. Head to [JSON Client](json-client.md)
 to learn how to talk to web APIs.
 
-## See also
+## See Also
 
 - [PyWeb: requests](https://robcox2910.github.io/pyweb/concepts/requests/) -- the server that reads the letters this client sends.

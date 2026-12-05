@@ -1,3 +1,8 @@
+---
+title: "Build your own JSON client in Python: structured letters"
+description: "How programs talk to web APIs with JSON: sending a Python dict as JSON and reading JSON replies back."
+---
+
 # JSON Client
 
 ## Structured Conversations
@@ -43,7 +48,7 @@ result = json_post("http://api.example.com/users", {
 - A reply that isn't JSON, or is JSON but not an object (`{...}`),
   raises an `HTTPError`.
 
-## Next Up
+## What's Next
 
 You've followed a web request from the address, through DNS, to HTTP
 and JSON. Underneath HTTP is TCP, which makes sure every byte arrives.

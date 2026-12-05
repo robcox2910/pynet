@@ -1,3 +1,8 @@
+---
+title: "Build your own TCP simulation in Python: registered mail"
+description: "How TCP makes delivery reliable: numbered packets, the three-way handshake and acknowledgements, simulated in plain Python."
+---
+
 # TCP
 
 ## Registered Mail
@@ -52,7 +57,7 @@ print(conn.state)  # ESTABLISHED
 This page simulates TCP with plain objects: no real network is used. To open real, non-blocking
 TCP connections on our own event loop, see [Streams](streams.md).
 
-## Next Up
+## What's Next
 
 TCP is reliable, but all that checking takes extra time. What if speed
 matters more?

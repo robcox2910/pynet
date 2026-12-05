@@ -1,3 +1,8 @@
+---
+title: "Build your own TLS handshake simulation in Python: the secret handshake"
+description: "How TLS agrees on a cipher suite before encrypting a connection, explained with a secret handshake and simulated in Python."
+---
+
 # TLS Handshake
 
 ## The Secret Handshake
@@ -78,7 +83,7 @@ choosing step only: nothing is actually encrypted.
   server supports, and answers with the client's version.
 - No shared cipher raises a `ValueError`.
 
-## Next Up
+## What's Next
 
 That's the end of the first path. You've met TCP, UDP, WebSocket, SMTP,
 FTP, Ping, Base64 and TLS: the ideas behind much of what happens when
