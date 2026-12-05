@@ -26,7 +26,7 @@ the grown-up version.
 
 Make a new file called `tiny_net.py` and build it up as you go.
 
-## Step 1: Packets with a checksum
+## Step 1: Packets With a Checksum
 
 Networks don't send a whole message in one go. They send small parcels
 called packets. Each of yours has a kind (`"DATA"` for a piece of the
@@ -87,7 +87,7 @@ Changing one letter changed the total, so `is_intact` caught it. A plain
 sum like this has blind spots, though: swap two letters round and the
 total stays the same.
 
-## Step 2: A wobbly wire
+## Step 2: A Wobbly Wire
 
 Next you need something to carry packets, and it has to go wrong
 sometimes so you can see what happens. Real networks lose packets when
@@ -144,7 +144,7 @@ came out: None
 came out: DATA 0 '#hree'
 ```
 
-## Step 3: Sign for the delivery
+## Step 3: Sign for the Delivery
 
 The receiver is the person at the door signing for the parcel. For
 each packet that arrives it does three things:
@@ -204,7 +204,7 @@ None
 
 The copy still got an ACK, on purpose. Step 4 explains why.
 
-## Step 4: Try again until you get a receipt
+## Step 4: Try Again Until You Get a Receipt
 
 Now the sender. It sends a packet, then waits for the ACK with that
 packet's number. If no ACK comes back, it sends the same packet again.
@@ -272,7 +272,7 @@ send DATA 0 'Hi' (try 3)
 True ['Hi']
 ```
 
-## Step 5: Chop the message up
+## Step 5: Chop the Message Up
 
 Real networks have a largest packet size. On Ethernet it's usually 1500
 bytes, so a big file or web page goes as many packets. Your
@@ -306,7 +306,7 @@ send DATA 2 'ce!' (try 1)
 Hello, Alice!
 ```
 
-## The whole program
+## The Whole Program
 
 Here's everything together, with a demo at the bottom. Save it as
 `tiny_net.py` and run `python tiny_net.py`:
@@ -459,7 +459,7 @@ and ignored the copy. The message still came out right, with nothing
 missing and nothing doubled. The cut wire is different: after four tries
 the sender stopped and said so.
 
-## Make it better
+## Make It Better
 
 Your network works, but it's slow. It sends one packet and then sits
 waiting for the ACK, so the wire is idle most of the time. Real TCP keeps
