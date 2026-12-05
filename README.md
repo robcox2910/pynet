@@ -30,24 +30,25 @@ from pynet.url import parse_url
 
 url = parse_url("https://example.com:8080/api/users?page=2#results")
 
-print(url.scheme)    # "https"   -- how to connect
-print(url.host)      # "example.com" -- who to call
-print(url.port)      # 8080      -- which door to knock on
-print(url.path)      # "/api/users" -- what to ask for
-print(url.query)     # {"page": "2"} -- extra details
-print(url.fragment)  # "results" -- where to scroll on the page
+print(url.scheme)    # https       -- how to connect
+print(url.host)      # example.com -- who to call
+print(url.port)      # 8080        -- which door to knock on
+print(url.path)      # /api/users  -- what to ask for
+print(url.query)     # {'page': '2'} -- extra details
+print(url.fragment)  # results     -- where to scroll on the page
 ```
 
 ### DNS Lookup -- The Phone Book
 
-DNS translates names like `example.com` into numbers like `93.184.216.34`
-that computers actually use to find each other.
+DNS translates names like `example.com` into numbers (IP addresses) like
+`203.0.113.7` (a made-up example) that computers actually use to find each
+other.
 
 ```python
 from pynet.dns import resolve, is_valid_ipv4
 
 ip = resolve("localhost")
-print(ip)  # "127.0.0.1" -- your own computer!
+print(ip)  # 127.0.0.1 -- your own computer!
 
 print(is_valid_ipv4("192.168.1.1"))  # True
 print(is_valid_ipv4("999.0.0.1"))    # False
@@ -61,7 +62,7 @@ picks up and gives you an answer.
 ```python
 from pynet.http import get
 
-response = get("http://example.com/")
+response = get("http://example.com/")  # needs an internet connection
 print(response.status)   # 200 (OK -- the server understood!)
 print(response.body[:50])  # The first 50 characters of the page
 ```
@@ -74,6 +75,7 @@ sides understand, like filling out a form instead of writing a free-form letter.
 ```python
 from pynet.json_client import json_get
 
+# api.example.com is a pretend address: swap in a real http:// JSON API.
 data = json_get("http://api.example.com/users/1")
 print(data["name"])  # The user's name from the API
 ```
@@ -116,14 +118,14 @@ run(main())  # b'hello, phone line!'
 - **HTTP Client** -- Send GET and POST requests over raw TCP sockets
 - **JSON Client** -- Talk to web APIs with structured data
 - **Custom Errors** -- Clear error types for DNS, connection, and HTTP failures
-- **TCP** -- Reliable, ordered byte-stream delivery
-- **UDP** -- Fast, connectionless datagrams
-- **WebSocket** -- Full-duplex communication over a single connection
-- **SMTP** -- Send emails programmatically
-- **FTP** -- Transfer files between machines
-- **Ping/ICMP** -- Check if a host is reachable
+- **TCP** -- The three-way handshake and closing a connection (simulated; real TCP is in Real TCP Streams below)
+- **UDP** -- Fast, connectionless datagrams (simulated)
+- **WebSocket** -- The upgrade request and frames (simulated; see Real WebSocket below)
+- **SMTP** -- Write out the command conversation that sends an email (simulated)
+- **FTP** -- Write out the commands that transfer files (simulated)
+- **Ping/ICMP** -- Echo request and reply messages (simulated)
 - **Base64** -- Encode and decode binary data as text
-- **TLS** -- Encrypted connections with certificates
+- **TLS** -- How a client and server agree on a cipher (simulated)
 - **Event Loop** -- A from-scratch `select`-based loop with timers, tasks,
   `await`, cancellation, timeouts, and sync primitives (Event, Queue, Lock,
   Semaphore)
@@ -135,16 +137,16 @@ run(main())  # b'hello, phone line!'
 - **Heartbeats and Reconnect** -- Ping/pong liveness checks and redialling
   with exponential backoff and jitter
 - **Real WebSocket** -- RFC 6455 handshake, frames, and live connections
-- **CLI Tool** -- Interactive demo of networking concepts
+- **CLI Tool** -- A short demo of URL parsing and a DNS lookup
 - **100% Typed** -- Full type annotations with strict Pyright checking
 
 ## Quick Start
 
 ```bash
-# Install with uv
-uv add pynet
+# Install from PyPI
+pip install fromscratch-pynet
 
-# Or install from source
+# Or work on the code (needs uv: https://docs.astral.sh/uv/getting-started/installation/)
 git clone https://github.com/robcox2910/pynet.git
 cd pynet
 uv sync --all-extras

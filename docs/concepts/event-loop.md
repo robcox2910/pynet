@@ -13,6 +13,17 @@ not stand beside one table until the meal is over. Instead they:
 The **event loop** is that waiter. One thread, many jobs, no wasted
 effort.
 
+A few words this page uses:
+
+- A **thread** is one line of work inside a running program. Our loop
+  does everything on a single thread, like one waiter.
+- A **callback** is a function you hand over to be called later, like
+  an order slip the waiter will act on when its turn comes.
+- `select` is the operating system's way of saying "wake me when one of
+  these connections has something for me, or when this much time has
+  passed". It lets the waiter stand still instead of running in
+  circles.
+
 ```
         ┌──────────────────────────────────────────┐
         │                 run_once()               │
@@ -45,11 +56,14 @@ effort.
 from pynet.loop import EventLoop
 
 loop = EventLoop()
-loop.call_soon(lambda: print("hello"))
-loop.call_later(0.1, loop.stop)
-loop.run_forever()
+loop.call_soon(lambda: print("hello"))  # a job for the ready line
+loop.call_later(0.1, loop.stop)         # a timer: stop in 0.1 seconds
+loop.run_forever()                      # prints: hello
 loop.close()
 ```
+
+`lambda: print("hello")` is a tiny function with no name. The loop
+calls it on its first turn.
 
 ## When to Use
 

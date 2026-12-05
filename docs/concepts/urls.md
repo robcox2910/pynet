@@ -31,12 +31,15 @@ https://example.com:443/about?page=2#section1
 from pynet.url import parse_url
 
 url = parse_url("https://example.com:8080/api/users?page=2")
-url.scheme    # "https"
-url.host      # "example.com"
-url.port      # 8080
-url.path      # "/api/users"
-url.query     # {"page": "2"}
+print(url.scheme)  # https
+print(url.host)    # example.com
+print(url.port)    # 8080
+print(url.path)    # /api/users
+print(url.query)   # {'page': '2'}
 ```
+
+A **port** is a numbered door on a computer. One computer can run many
+services at once, and each one listens at its own door.
 
 ## Default Ports
 
@@ -46,6 +49,9 @@ If no port is specified, the scheme tells us:
 |--------|-------------|
 | `http` | 80 |
 | `https` | 443 |
+| `ftp` | 21 |
+
+If there's no scheme at all, PyNet assumes `http`.
 
 ## What We Test
 

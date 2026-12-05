@@ -2,8 +2,8 @@
 
 ## Writing and Mailing Letters
 
-We've learned about web servers (in PyWeb) -- they receive letters
-and send replies. Now we're on the **other side**: we're the one
+Web servers (like the one in [PyWeb](https://robcox2910.github.io/pyweb/),
+another project in this series) receive letters and send replies. Now we're on the **other side**: we're the one
 writing the letter and waiting for a reply.
 
 An HTTP client:
@@ -16,15 +16,20 @@ An HTTP client:
 ```python
 from pynet.http import get, post
 
-# GET request (ask for a page)
+# GET request (ask for a page). This needs an internet connection.
 response = get("http://example.com")
-response.status   # 200
-response.body     # "<html>..."
+print(response.status)     # 200
+print(response.body[:50])  # the start of the page's HTML
 
-# POST request (send data)
+# POST request (send data to the server)
 response = post("http://httpbin.org/post", body='{"name": "Alice"}')
-response.status   # 200
+print(response.status)     # 200
 ```
+
+`GET` and `POST` are HTTP **methods**: `GET` asks for something and
+`POST` sends something. A **status** of 200 means "OK". PyNet's client
+speaks plain `http://` only. Asking for an `https://` address raises a
+`NetConnectionError`, because that needs [TLS](tls.md) encryption.
 
 ## Request vs Response (From the Client's View)
 
@@ -62,10 +67,10 @@ page.
 
 ## What We Test
 
-- GET requests return a response with status and body.
-- POST requests send a body to the server.
-- Headers are included in the request.
-- Connection errors raise clear exceptions.
+- Responses are split into status, headers and body.
+- The query string is put back on the path of the request.
+- `https://` addresses and refused connections raise
+  `NetConnectionError`.
 - A tiny real server on a free port answers `get()` and `post()` over TCP.
 - Chunked bodies are reassembled; `Content-Length` counts bytes; cut-off
   replies and bad status lines raise `HTTPError`.

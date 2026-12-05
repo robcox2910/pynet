@@ -42,16 +42,35 @@ email = build_email(
     body="Hi Bob, how are you?"
 )
 
-# See the SMTP conversation
+# See our side of the SMTP conversation
 session = format_smtp_session(email)
 print(session)
 ```
 
+Output:
+
+```
+HELO localhost
+MAIL FROM:<alice@example.com>
+RCPT TO:<bob@example.com>
+DATA
+Subject: Hello!
+
+Hi Bob, how are you?
+.
+QUIT
+```
+
+This is a simulation: PyNet writes out the commands your computer
+would send, but doesn't connect to a mail server. The blank line
+separates the email's headers (like `Subject:`) from its body, and
+`QUIT` ends the conversation.
+
 ## What We Test
 
 - Emails have sender, recipient, subject, and body.
-- The SMTP session follows the correct command sequence.
-- The DATA section ends with a lone dot on a line.
+- The SMTP session starts with `HELO`, has `MAIL FROM`, `RCPT TO`,
+  the subject and the body, and ends with `QUIT`.
 
 ## Next Up
 

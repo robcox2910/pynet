@@ -65,8 +65,10 @@ run(main())
 - `Queue` -- messaging between tasks; the bounded form gives
   back-pressure so a fast producer cannot flood a slow consumer.
 - `Lock` -- protect a shared thing that several awaits must update together.
-- `Semaphore` -- limit concurrency. The scheduler will use it for
-  resource pools (for example, at most N jobs running at once).
+- `Semaphore` -- limit concurrency (how many things happen at once).
+  [PyScheduler](https://robcox2910.github.io/pyscheduler/), another
+  project in this series, uses one to cap how much work it does at
+  once.
 
 ## What We Test
 
