@@ -53,7 +53,7 @@ and Python's `requests` library do under the hood.
 | Concept | Analogy | What It Does |
 |---------|---------|-------------|
 | **URL Parser** | Reading an address | Break apart `http://host:port/path?query` |
-| **DNS Resolver** | Phone book lookup | Translate `example.com` → `93.184.216.34` |
+| **DNS Resolver** | Phone book lookup | Translate `example.com` → its IP address |
 | **TCP Socket** | Telephone call | Connect, send, receive, close |
 | **HTTP Client** | Letter writing | Build requests, read responses |
 | **JSON Client** | Structured letters | Talk to web APIs with JSON |

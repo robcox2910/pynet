@@ -36,10 +36,12 @@ print(conn.state)  # TCPState.ESTABLISHED
 
 ## What We Test
 
-- Packets are numbered sequentially.
-- ACKs confirm receipt.
-- The three-way handshake establishes a connection.
-- Data is delivered in order.
+- A packet keeps its sequence number, ack number, flags and data, and can't be changed.
+- The handshake sends exactly three packets: SYN, SYN-ACK, then ACK.
+- The handshake packets carry the right sequence and ack numbers.
+- After the handshake the connection is ESTABLISHED.
+- Closing sends a FIN packet and the connection goes back to CLOSED.
+- Shaking hands twice, or closing a connection that isn't open, raises an error.
 
 ## See It for Real
 
