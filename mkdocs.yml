@@ -50,6 +50,7 @@ markdown_extensions:
 
 nav:
   - Home: index.md
+  - "Tutorial: Build Your Own": tutorial.md
   - Base64: concepts/base64.md
   - Cancellation and Timeouts: concepts/cancellation-and-timeouts.md
   - DNS: concepts/dns.md

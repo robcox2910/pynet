@@ -117,6 +117,11 @@ Or get the whole series at once with `pip install fromscratch-pystack`. To read 
 
 ## Let's Start!
 
-Head to [URLs](concepts/urls.md) to learn how web addresses are
+Want to build one yourself first? The
+[step-by-step tutorial](tutorial.md) has you write registered mail for
+computers, with packets, checksums, receipts and resending, in about 100
+lines of plain Python.
+
+Or head to [URLs](concepts/urls.md) to learn how web addresses are
 built, or jump straight to the [Event Loop](concepts/event-loop.md) to
 start the real-networking path.
