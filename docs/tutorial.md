@@ -483,3 +483,13 @@ pages that go further:
 - Send over real sockets. See [streams](concepts/streams.md).
 
 Or install PyNet and compare it with yours: `pip install fromscratch-pynet`.
+
+<!-- series:next-tutorial:start -->
+## What's Next
+
+Want to go deeper? The [PyNet docs](index.md) explain every idea from this tutorial in more detail and show what the full project can do.
+
+Next tutorial: [PyWeb](https://robcox2910.github.io/pyweb/tutorial/): you'll build a tiny web server that reads your browser's requests and sends back the right page, or a 404.
+
+Or pick any other tutorial from the [Build It Yourself](https://robcox2910.github.io/tutorials/) page. Each one stands on its own, so you can start wherever you like.
+<!-- series:next-tutorial:end -->
