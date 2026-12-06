@@ -91,6 +91,11 @@ section 5.7 of RFC 6455, the WebSocket rule book.
 +-----------------------------------------+---------------------+
 ```
 
+In words: read the header left to right, one bit at a time: FIN (1 bit), RSV1,
+RSV2 and RSV3 (1 bit each), the opcode (4 bits), MASK (1 bit) and the payload
+length (7 bits). If needed, an extended payload length of 16 or 64 bits comes
+next, then the 4-byte masking key if MASK is 1, and then the payload.
+
 - FIN: 1 means "this is the last piece of the message".
 - RSV1-3: reserved for future use; they must be 0, and we reject
   anything else.

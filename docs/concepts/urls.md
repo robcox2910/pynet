@@ -30,6 +30,10 @@ https://example.com:443/about?page=2#section1
   └── scheme (how to get there: http, https, ftp)
 ```
 
+In words: in `https://example.com:443/about?page=2#section1`, the scheme is
+`https`, the host is `example.com`, the port is `443`, the path is `/about`, the
+query is `page=2` and the fragment is `section1`.
+
 ## URLs in PyNet
 
 ```python

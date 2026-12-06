@@ -109,6 +109,11 @@ with `read_exactly(size)`.
  \_____ frame 1 _____/ \__ frame 2 _/ \_____ frame 3 _____/
 ```
 
+In words: every frame starts with a 4-byte size, written big-endian, then that
+many bytes of payload. `send_frame(b"hi")` sends `00 00 00 02` and then `h i`,
+and `send_frame(b"")` sends just `00 00 00 00`. Frames go out back to back, so
+the receiver reads a size, then exactly that many bytes, then the next size.
+
 Many frames sent in one go still come out as separate frames, and a
 frame that dribbles in a few bytes at a time is put back together.
 Empty frames work too.

@@ -30,6 +30,12 @@ many extras that a learner does not need on day one.
                                    └─────────────────────────────┘
 ```
 
+In words: the go-kart, `pynet.loop`, has an engine (`selectors`), a wheel
+(`Task`) and a brake (`Cancelled`), with no roof and no radio, all in a few
+small files. The factory car, `asyncio`, has an engine (`selectors`, or IOCP on
+Windows), wheels (`Task` and `TaskGroup`), a brake (`CancelledError`) and extras
+such as a roof (TLS), a radio (many protocols) and airbags.
+
 ## Words to Know
 
 - `asyncio` is the event loop that comes with Python. Real programs use

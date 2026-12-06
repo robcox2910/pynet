@@ -157,6 +157,11 @@ it:
  +-----------+
 ```
 
+In words: `writer.write(data)` puts data in the bucket, and the writer `send()`s
+as much as fits into the kernel's buffers, which empty towards the other side.
+When the bucket holds 64 KiB (the high water mark), `drain()` starts waiting,
+and it wakes up again once the bucket is down to 16 KiB (the low water mark).
+
 (A KiB, or kibibyte, is 1024 bytes.)
 
 ### The Three Ways to Read
