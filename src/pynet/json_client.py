@@ -39,7 +39,7 @@ def json_post(
 
     Args:
         url: The API URL to send to.
-        data: The data to send (will be serialized to JSON).
+        data: The data to send (will be serialised to JSON).
         headers: Optional extra headers.
 
     Returns:

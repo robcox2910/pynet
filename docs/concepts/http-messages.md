@@ -1,3 +1,8 @@
+---
+title: "Build your own HTTP/1.1 parser in Python: strict heads and bodies"
+description: "How to read and write HTTP/1.1 messages safely: heads, Content-Length, chunked bodies, and why strict parsing stops request smuggling."
+---
+
 # HTTP Messages
 
 ## Sorting the Post
@@ -12,13 +17,12 @@ addresses goes straight into the "refused" tray.
 the **head** of each message (the first line plus the headers), decides
 how long the **body** is, and refuses anything that looks suspicious. It
 never touches a socket or an event loop: it is pure "bytes in, values out",
-so it is easy to test and the same code serves everyone:
+so it is easy to test and the same code serves every part of PyNet:
 
 - PyNet's [HTTP client](http-client.md) reads replies with it.
 - PyNet's [WebSocket handshake](websocket-real.md) reads and writes its
   upgrade heads with it.
 - `pynet.streams.read_response` reads one reply off a stream with it.
-- PyWeb's servers read every request with it.
 
 ## Heads: Requests and Responses
 
@@ -181,7 +185,13 @@ can let an attacker past the front desk.
   `read_response` reads the same reply however the bytes are cut (see
   [Property Testing](../property-testing.md)).
 
-## See also
+## What's Next
+
+A WebSocket starts life as one HTTP request and one HTTP reply. Now that
+we can read both, make the phone call go real:
+[WebSocket, For Real](websocket-real.md).
+
+## See Also
 
 - [HTTP Client](http-client.md) -- the strict client built on this format.
 - [PyWeb: Keep-Alive](https://robcox2910.github.io/pyweb/concepts/keep-alive/) -- how a server reuses one connection for many requests.

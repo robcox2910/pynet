@@ -14,7 +14,7 @@ named for what it makes.
 
 The HTTP format properties (request and response heads written out and
 read back, Content-Length by the plain rules, junk refused only with
-``HttpParseError``) moved here from PyWeb with ``pynet.http1``.
+``HttpParseError``) grew out of PyWeb's, along with ``pynet.http1``.
 
 No test here opens a socket, starts a thread or sleeps: bytes travel
 through a ``PretendPipe`` (``tests/pretend_pipe.py``) that hands them over

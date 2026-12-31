@@ -1,3 +1,8 @@
+---
+title: "Property testing PyNet: however the bytes are cut"
+description: "How PyNet uses property-based tests with Hypothesis to check its rules on lots of made-up inputs, however the bytes are cut up, explained with a scissor-happy postman."
+---
+
 # Property Testing (However the Bytes Are Cut)
 
 ## The Scissor-Happy Postman
@@ -312,17 +317,17 @@ and chunk sizes are now read as plain digits only; anything else is an
 
 ## Properties from the HTTP Format
 
-When the HTTP/1.1 message format moved from PyWeb into PyNet (as
-[`pynet.http1`](concepts/http-messages.md)), its properties moved with it,
-and the response side got its own:
+PyNet's HTTP/1.1 message format
+([`pynet.http1`](concepts/http-messages.md)) grew out of the one in PyWeb.
+Its properties came along too, and the response side got its own:
 
 | Rule | Test | Where from |
 |---|---|---|
-| Whatever request head you write out, reading it back gives the very same head. | `test_request_head_written_out_reads_back_the_same` | Moved from PyWeb |
-| Whatever bytes arrive, a server reads a request head or gets `HttpParseError` with a listed status (400, 411, 431, 501, 505). | `test_any_bytes_give_a_head_or_http_parse_error` | Moved from PyWeb |
-| Content-Length is read exactly as the plain rules of HTTP say, or refused. | `test_content_length_follows_the_plain_rules` | Moved from PyWeb |
-| Python's own `http.client` reads back every status, reason and header we write. | `test_response_head_reads_back_with_the_standard_library` | Moved from PyWeb |
-| A path and query escaped by `urllib` split back into exactly what went in. | `test_quoted_target_splits_back_into_path_and_query` | Moved from PyWeb |
+| Whatever request head you write out, reading it back gives the very same head. | `test_request_head_written_out_reads_back_the_same` | Adapted from PyWeb |
+| Whatever bytes arrive, a server reads a request head or gets `HttpParseError` with a listed status (400, 411, 431, 501, 505). | `test_any_bytes_give_a_head_or_http_parse_error` | Adapted from PyWeb |
+| Content-Length is read exactly as the plain rules of HTTP say, or refused. | `test_content_length_follows_the_plain_rules` | Adapted from PyWeb |
+| Python's own `http.client` reads back every status, reason and header we write. | `test_response_head_reads_back_with_the_standard_library` | Adapted from PyWeb |
+| A path and query escaped by `urllib` split back into exactly what went in. | `test_quoted_target_splits_back_into_path_and_query` | Adapted from PyWeb |
 | Whatever response head you write out, reading it back gives the very same head. | `test_response_head_written_out_reads_back_the_same` | New |
 | Whatever bytes arrive, a client reads a response head or gets a 502 `HttpParseError`. | `test_any_bytes_give_a_response_head_or_http_parse_error` | New |
 | However the bytes of a reply are cut up, `read_response` reads the very same reply. | `test_read_response_survives_any_chunking` | New |
@@ -406,3 +411,8 @@ masking: "masking any bytes twice with the same 4-byte key gives them back"
 Then break `apply_mask` on purpose, say by using only the first three
 bytes of the key, and see what Hypothesis shrinks it to. Does your
 round-trip notice? What second property would?
+
+## What's Next
+
+Back to the [home page](index.md) to pick another page, or try the
+[tutorial](tutorial.md) if you have not built your own yet.

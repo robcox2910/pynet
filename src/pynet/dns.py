@@ -1,7 +1,8 @@
 """DNS resolution -- the phone book for the internet.
 
 DNS translates human-friendly hostnames like `example.com` into
-computer-friendly IP addresses like `93.184.216.34`. Without DNS,
+computer-friendly IP addresses like `203.0.113.7` (a made-up example
+address; a real site's address can change). Without DNS,
 you'd have to remember numbers for every website.
 
 This module wraps Python's `socket.getaddrinfo` in a simple
@@ -23,7 +24,7 @@ def resolve(hostname: str) -> str:
         hostname: The hostname to resolve (e.g., "example.com").
 
     Returns:
-        The IPv4 address as a string (e.g., "93.184.216.34").
+        The IPv4 address as a string (e.g., "127.0.0.1" for "localhost").
 
     Raises:
         DNSError: If the hostname cannot be resolved.

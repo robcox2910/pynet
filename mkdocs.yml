@@ -30,10 +30,15 @@ theme:
 
 # Social cards need cairo, so they are off unless SOCIAL_CARDS is set (the
 # shared docs workflow sets it). A repo must not add its own plugins key.
+# The card design is layouts/series.yml, which the sync owns.
 plugins:
   - search
   - social:
       enabled: !ENV [SOCIAL_CARDS, false]
+      cards_layout_dir: layouts
+      cards_layout: series
+      cards_layout_options:
+        card: "Telephones for computers: how one computer calls another, chats and hangs up, which is how the internet works."
 # theme:end
 
 exclude_docs: |
@@ -50,33 +55,38 @@ markdown_extensions:
 
 nav:
   - Home: index.md
-  - Base64: concepts/base64.md
-  - Cancellation and Timeouts: concepts/cancellation-and-timeouts.md
-  - DNS: concepts/dns.md
-  - The Event Loop: concepts/event-loop.md
-  - Framing: concepts/framing.md
-  - FTP: concepts/ftp.md
-  - Heartbeats and Reconnect: concepts/heartbeats-and-reconnect.md
-  - HTTP Client: concepts/http-client.md
-  - HTTP Messages: concepts/http-messages.md
-  - JSON Client: concepts/json-client.md
-  - Messaging: concepts/messaging.md
-  - Our Loop vs asyncio: concepts/our-loop-vs-asyncio.md
-  - Ping (ICMP): concepts/ping.md
-  - The Self-Pipe Trick: concepts/self-pipe-trick.md
-  - SMTP: concepts/smtp.md
-  - "Streams: Water Pipes with a Tap": concepts/streams.md
-  - "Subprocesses: Helpers and Baby Monitors": concepts/subprocesses.md
-  - "Sync Primitives -- Pistol, Conveyor Belt, Key and Car Park": concepts/sync-primitives.md
-  - Tasks and Await: concepts/tasks-and-await.md
-  - TCP: concepts/tcp.md
-  - "Worker Threads: Sending a Slow Errand to a Helper": concepts/threads.md
-  - Timers: concepts/timers.md
-  - TLS Handshake: concepts/tls.md
-  - UDP: concepts/udp.md
-  - URLs: concepts/urls.md
-  - "WebSocket, For Real": concepts/websocket-real.md
-  - WebSocket: concepts/websocket.md
+  - "Tutorial: Build Your Own": tutorial.md
+  - "Path 1: How the Protocols Work":
+      - URLs: concepts/urls.md
+      - DNS: concepts/dns.md
+      - HTTP Client: concepts/http-client.md
+      - JSON Client: concepts/json-client.md
+      - TCP: concepts/tcp.md
+      - UDP: concepts/udp.md
+      - WebSocket: concepts/websocket.md
+      - SMTP: concepts/smtp.md
+      - FTP: concepts/ftp.md
+      - Ping (ICMP): concepts/ping.md
+      - Base64: concepts/base64.md
+      - TLS Handshake: concepts/tls.md
+  - "Path 2: Real Networking":
+      - The Event Loop: concepts/event-loop.md
+      - Timers: concepts/timers.md
+      - Tasks and Await: concepts/tasks-and-await.md
+      - Cancellation and Timeouts: concepts/cancellation-and-timeouts.md
+      - Sync Primitives: concepts/sync-primitives.md
+      - Worker Threads: concepts/threads.md
+      - The Self-Pipe Trick: concepts/self-pipe-trick.md
+      - Subprocesses: concepts/subprocesses.md
+      - Streams: concepts/streams.md
+      - Framing: concepts/framing.md
+      - Messaging: concepts/messaging.md
+      - Heartbeats: concepts/heartbeats-and-reconnect.md
+      - Reconnecting: concepts/reconnecting.md
+      - HTTP Messages: concepts/http-messages.md
+      - "WebSocket, For Real": concepts/websocket-real.md
+      - WebSocket Frames: concepts/websocket-frames.md
+      - Our Loop vs asyncio: concepts/our-loop-vs-asyncio.md
   - Property Testing: property-testing.md
   # series-nav:start
   - The series:
@@ -97,5 +107,7 @@ nav:
       - PySearch: https://robcox2910.github.io/pysearch/
       - PyMQ: https://robcox2910.github.io/pymq/
       - PyLLM: https://robcox2910.github.io/pyllm/
+      - PyScheduler: https://robcox2910.github.io/pyscheduler/
+      - PyCPU: https://robcox2910.github.io/pycpu/
       - PyStack: https://robcox2910.github.io/pystack/
   # series-nav:end
