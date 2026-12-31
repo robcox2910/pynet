@@ -10,11 +10,13 @@ from pathlib import Path
 import pytest
 
 from pynet import streams as streams_module
-from pynet.errors import ConnectionClosedError, NetConnectionError
+from pynet.errors import ConnectionClosedError, HttpParseError, NetConnectionError
+from pynet.http1 import DEFAULT_MAX_HEADERS, ResponseHead
 from pynet.loop import ErrorContext, Event, EventLoop, get_running_loop, run, sleep, spawn, wait_for
 from pynet.loop.testing import FakeClock
 from pynet.streams import (
     DEFAULT_HIGH_WATER,
+    MAX_INTERIM_REPLIES,
     IncompleteReadError,
     LimitOverrunError,
     Server,
@@ -23,8 +25,10 @@ from pynet.streams import (
     open_connection,
     pipe_reader,
     pipe_writer,
+    read_response,
     start_server,
 )
+from tests.pretend_pipe import PretendPipe, pretend_reader, run_now
 
 type Handler = Callable[[StreamReader, StreamWriter], Awaitable[None]]
 
@@ -756,3 +760,168 @@ class TestExample:
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         assert module.self_test() == MESSAGE
+
+
+OK_STATUS = 200
+BAD_GATEWAY = 502
+NO_CONTENT = 204
+SWITCHING = 101
+SMALL_BODY_LIMIT = 16
+NEXT = b"NEXT"
+
+
+def reply_reader(*chunks: bytes, hang_up: bool = False) -> StreamReader:
+    """Return a reader whose pipe hands over ``chunks`` (and then hangs up, if asked)."""
+    pipe = PretendPipe()
+    reader = pretend_reader(pipe)
+    for chunk in chunks:
+        pipe.hand_over(chunk)
+    if hang_up:
+        pipe.hang_up()
+    return reader
+
+
+class TestReadResponse:
+    """Test read_response, which reads exactly one HTTP response."""
+
+    def test_content_length_body(self) -> None:
+        """Read exactly Content-Length bytes of body."""
+        reader = reply_reader(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello")
+        head, body = run_now(read_response(reader))
+        assert head == ResponseHead("HTTP/1.1", OK_STATUS, "OK", [("Content-Length", "5")])
+        assert body == b"hello"
+
+    def test_chunked_body_with_extensions_and_trailers(self) -> None:
+        """Stop after the zero chunk and its trailers, leaving the next bytes unread."""
+        reader = reply_reader(
+            b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n",
+            b"5;n=v\r\nhello\r\nA\r\n0123456789\r\n",
+            b"0\r\nX-T: a\r\n\r\n" + NEXT,
+        )
+        _, body = run_now(read_response(reader))
+        assert body == b"hello0123456789"
+        assert run_now(reader.read_exactly(len(NEXT))) == NEXT
+
+    def test_head_reply_reads_no_body(self) -> None:
+        """Return at once for a reply to HEAD, whatever Content-Length says."""
+        reader = reply_reader(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n")
+        head, body = run_now(read_response(reader, request_method="HEAD"))
+        assert head.status == OK_STATUS
+        assert body == b""
+
+    def test_204_reads_no_body(self) -> None:
+        """Return at once for a 204, which never has a body."""
+        reader = reply_reader(b"HTTP/1.1 204 No Content\r\nContent-Length: 5\r\n\r\n")
+        head, body = run_now(read_response(reader))
+        assert head.status == NO_CONTENT
+        assert body == b""
+
+    def test_interim_replies_are_skipped(self) -> None:
+        """Read past 100 Continue and 103 Early Hints to the real reply."""
+        reader = reply_reader(
+            b"HTTP/1.1 100 Continue\r\n\r\n",
+            b"HTTP/1.1 103 Early Hints\r\nLink: </a.css>\r\n\r\n",
+            b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok" + NEXT,
+        )
+        head, body = run_now(read_response(reader))
+        assert (head.status, body) == (OK_STATUS, b"ok")
+        assert run_now(reader.read_exactly(len(NEXT))) == NEXT
+
+    def test_101_is_the_reply(self) -> None:
+        """Return a 101 at once: after it the connection speaks another protocol."""
+        reader = reply_reader(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n\r\n")
+        head, body = run_now(read_response(reader))
+        assert (head.status, body) == (SWITCHING, b"")
+
+    def test_too_many_interim_replies(self) -> None:
+        """Refuse an endless run of interim replies with 502."""
+        reader = reply_reader(b"HTTP/1.1 100 Continue\r\n\r\n" * (MAX_INTERIM_REPLIES + 1))
+        with pytest.raises(HttpParseError, match="interim") as info:
+            run_now(read_response(reader))
+        assert info.value.status == BAD_GATEWAY
+
+    def test_until_close_body(self) -> None:
+        """Read until the other end hangs up when there is no length at all."""
+        reader = reply_reader(b"HTTP/1.1 200 OK\r\n\r\n", b"abc", hang_up=True)
+        assert run_now(read_response(reader))[1] == b"abc"
+
+    def test_until_close_body_over_limit(self) -> None:
+        """Refuse an until-close body that grows past the limit."""
+        reader = reply_reader(b"HTTP/1.1 200 OK\r\n\r\n", b"x" * (SMALL_BODY_LIMIT + 1))
+        with pytest.raises(LimitOverrunError):
+            run_now(read_response(reader, max_body_bytes=SMALL_BODY_LIMIT))
+
+    def test_huge_chunk_size_is_refused_before_reading(self) -> None:
+        """Refuse a size that is too long to be real, or over the limit, without reading it."""
+        head = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+        with pytest.raises(HttpParseError, match="chunk"):
+            run_now(read_response(reply_reader(head + b"ffffffffffffffffff\r\n")))
+        with pytest.raises(LimitOverrunError):
+            run_now(
+                read_response(reply_reader(head + b"100001\r\n"), max_body_bytes=SMALL_BODY_LIMIT)
+            )
+
+    def test_chunks_over_limit_in_total(self) -> None:
+        """Refuse chunks that are each small but together go over the limit."""
+        reply = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n8\r\n12345678\r\n"
+        reply += b"9\r\n"
+        with pytest.raises(LimitOverrunError):
+            run_now(read_response(reply_reader(reply), max_body_bytes=SMALL_BODY_LIMIT))
+
+    def test_chunk_lines_count_against_the_limit(self) -> None:
+        """Count chunk-size lines, extensions and all, against max_body_bytes."""
+        reply = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n"
+        reply += b"1;" + b"e" * SMALL_BODY_LIMIT + b"\r\nx\r\n0\r\n\r\n"
+        with pytest.raises(LimitOverrunError):
+            run_now(read_response(reply_reader(reply), max_body_bytes=SMALL_BODY_LIMIT))
+
+    def test_chunk_without_crlf_after_data(self) -> None:
+        """Refuse a chunk whose data is not followed by CRLF."""
+        reply = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhiXX0\r\n\r\n"
+        with pytest.raises(HttpParseError, match="chunk") as info:
+            run_now(read_response(reply_reader(reply)))
+        assert info.value.status == BAD_GATEWAY
+
+    def test_too_many_trailers(self) -> None:
+        """Refuse an endless list of trailer lines."""
+        reply = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n"
+        reply += b"X: y\r\n" * (DEFAULT_MAX_HEADERS + 1)
+        with pytest.raises(HttpParseError, match="trailer") as info:
+            run_now(read_response(reply_reader(reply)))
+        assert info.value.status == BAD_GATEWAY
+
+    @pytest.mark.parametrize(
+        "tail",
+        [b"5;\nx\r\nhello\r\n0\r\n\r\n", b"0\r\nX: a\nY: b\r\n\r\n", b"0\r\nX: \x00\r\n\r\n"],
+    )
+    def test_bare_line_breaks_in_chunk_lines(self, tail: bytes) -> None:
+        """Refuse a bare CR, LF or NUL in a chunk extension or a trailer with 502."""
+        reply = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + tail
+        with pytest.raises(HttpParseError) as info:
+            run_now(read_response(reply_reader(reply)))
+        assert info.value.status == BAD_GATEWAY
+
+    def test_body_over_limit(self) -> None:
+        """Refuse a Content-Length over the limit before reading the body."""
+        reader = reply_reader(b"HTTP/1.1 200 OK\r\nContent-Length: 17\r\n\r\n")
+        with pytest.raises(LimitOverrunError):
+            run_now(read_response(reader, max_body_bytes=SMALL_BODY_LIMIT))
+
+    def test_head_over_limit(self) -> None:
+        """Refuse a head longer than max_head_bytes."""
+        reader = reply_reader(b"HTTP/1.1 200 OK\r\nX: " + b"y" * SMALL_BODY_LIMIT)
+        with pytest.raises(LimitOverrunError):
+            run_now(read_response(reader, max_head_bytes=SMALL_BODY_LIMIT))
+
+    def test_eof_mid_body(self) -> None:
+        """Raise IncompleteReadError when the body is cut short."""
+        reader = reply_reader(b"HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhel", hang_up=True)
+        with pytest.raises(IncompleteReadError):
+            run_now(read_response(reader))
+
+    def test_bad_head(self) -> None:
+        """Refuse a head with a bare LF with a 502 HttpParseError."""
+        reader = reply_reader(b"HTTP/1.1 200 OK\nContent-Length: 0\r\n\r\n")
+        with pytest.raises(HttpParseError) as info:
+            run_now(read_response(reader))
+        assert info.value.status == BAD_GATEWAY

@@ -315,6 +315,65 @@ than HTTP: it reads `-6`, `+3`, `1_0` and even `0x3`. Status codes, sizes
 and chunk sizes are now read as plain digits only; anything else is an
 `HTTPError`.
 
+## Properties from the HTTP Format
+
+PyNet's HTTP/1.1 message format
+([`pynet.http1`](concepts/http-messages.md)) grew out of the one in PyWeb.
+Its properties came along too, and the response side got its own:
+
+| Rule | Test | Where from |
+|---|---|---|
+| Whatever request head you write out, reading it back gives the very same head. | `test_request_head_written_out_reads_back_the_same` | Adapted from PyWeb |
+| Whatever bytes arrive, a server reads a request head or gets `HttpParseError` with a listed status (400, 411, 431, 501, 505). | `test_any_bytes_give_a_head_or_http_parse_error` | Adapted from PyWeb |
+| Content-Length is read exactly as the plain rules of HTTP say, or refused. | `test_content_length_follows_the_plain_rules` | Adapted from PyWeb |
+| Python's own `http.client` reads back every status, reason and header we write. | `test_response_head_reads_back_with_the_standard_library` | Adapted from PyWeb |
+| A path and query escaped by `urllib` split back into exactly what went in. | `test_quoted_target_splits_back_into_path_and_query` | Adapted from PyWeb |
+| Whatever response head you write out, reading it back gives the very same head. | `test_response_head_written_out_reads_back_the_same` | New |
+| Whatever bytes arrive, a client reads a response head or gets a 502 `HttpParseError`. | `test_any_bytes_give_a_response_head_or_http_parse_error` | New |
+| However the bytes of a reply are cut up, `read_response` reads the very same reply. | `test_read_response_survives_any_chunking` | New |
+
+The junk strategies don't just make random bytes, which almost never get
+past the first word. They start from a good head and **damage** it (cut,
+swap or splice in a few bytes), or slip in one well-known troublemaker
+line: a folded line, `Transfer-Encoding: chunked`, a 19-digit
+Content-Length, `Content-Length: 5, 6`.
+
+## A Bug We Found (in PyWeb, before the move)
+
+This one was found by a person, not the postman: a reviewer reading
+PyWeb's `body_length` spotted a bare `.strip()`. We then wrote
+`test_content_length_follows_the_plain_rules`, and on the old code the
+postman found it straight away:
+
+```
+E       AssertionError: assert ('length', 0) == ('refused', 400)
+E       Failing test case: test_content_length_follows_the_plain_rules(
+E           values=['0\x0b'],
+E       )
+```
+
+`Content-Length: 0` followed by a **vertical tab** (`\x0b`) was read as
+`0`. It should be refused with `400`.
+
+HTTP says only spaces and tabs are padding, but Python's `.strip()`
+removes *every* kind of blank. So the parser ignored bytes another server
+might not, and two programs disagreeing about where a body ends is the
+trick behind request smuggling (see
+[HTTP Messages](concepts/http-messages.md#why-bare-lf-and-cl-te-are-dangerous)).
+
+The example tests tried `"abc"`, `"-1"` and `"5 5"`, but nobody thought
+of a blank that isn't a space. The property's strategy makes them on
+purpose. The fix was to trim only spaces and tabs:
+
+```python
+    tokens = [t.strip(_PADDING) for value in values for t in value.split(",")]  # was: t.strip()
+```
+
+where `_PADDING = " \t"`. The shrunk input is now a row in
+`tests/test_http1.py` (`test_blank_lookalike_padding_is_400`), and the
+property guards against it and every other padding or digit mix-up its
+strategy can make.
+
 ## Run It Yourself
 
 Run just the property tests, and the model check (100 examples each, the same every time):

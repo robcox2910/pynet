@@ -17,6 +17,25 @@ class HTTPError(PyNetError):
     """Raise when an HTTP request or response is invalid."""
 
 
+class HttpParseError(HTTPError):
+    """Raise when an HTTP message breaks the format; carry the status to answer with.
+
+    A server answers a bad *request* with ``status`` (400, 411, 431, 501
+    or 505). A bad *response* always carries 502 (Bad Gateway): the other
+    end, not the caller, broke the rules.
+
+    Args:
+        status: The HTTP status code that describes the problem.
+        message: A short human-readable explanation.
+
+    """
+
+    def __init__(self, status: int, message: str) -> None:
+        """Remember the ``status`` and the ``message``."""
+        super().__init__(message)
+        self.status = status
+
+
 class QueueEmpty(PyNetError):  # noqa: N818
     """Raise when ``get_nowait`` finds a queue with nothing in it."""
 

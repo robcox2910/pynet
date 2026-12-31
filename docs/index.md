@@ -126,7 +126,7 @@ real network needed. Start here.
 These pages build the machinery to make networking work for real, with
 a from-scratch event loop and real sockets on your own computer. They
 are harder, so take your time: each one starts with an everyday
-picture and explains every new word. Two of them have a matching page
+picture and explains every new word. Three of them have a matching page
 on Path 1, shown in the last column, if you want to compare the
 simulation with the real thing.
 
@@ -145,9 +145,10 @@ simulation with the real thing.
 | 11 | [Messaging](concepts/messaging.md) | Walkie-talkies with call signs | |
 | 12 | [Heartbeats](concepts/heartbeats-and-reconnect.md) | "Are you still there?" | |
 | 13 | [Reconnecting](concepts/reconnecting.md) | Calling back politely | |
-| 14 | [WebSocket, For Real](concepts/websocket-real.md) | The phone call, for real | [WebSocket](concepts/websocket.md) |
-| 15 | [WebSocket Frames](concepts/websocket-frames.md) | Envelopes for words | |
-| 16 | [Our Loop vs asyncio](concepts/our-loop-vs-asyncio.md) | Go-kart and factory car | |
+| 14 | [HTTP Messages](concepts/http-messages.md) | The sorting room | [HTTP Client](concepts/http-client.md) |
+| 15 | [WebSocket, For Real](concepts/websocket-real.md) | The phone call, for real | [WebSocket](concepts/websocket.md) |
+| 16 | [WebSocket Frames](concepts/websocket-frames.md) | Envelopes for words | |
+| 17 | [Our Loop vs asyncio](concepts/our-loop-vs-asyncio.md) | Go-kart and factory car | |
 
 Runnable examples live in the `examples/` folder of the
 [GitHub repository](https://github.com/robcox2910/pynet): an echo

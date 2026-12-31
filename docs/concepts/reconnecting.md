@@ -242,5 +242,5 @@ reporting the error is the right answer.
 ## What's Next
 
 Our messages so far travel between two Python programs. To talk to a
-web browser, the phone call has to go real:
-[WebSocket, For Real](websocket-real.md).
+web browser we need its language, HTTP, read and written strictly:
+[HTTP Messages](http-messages.md).

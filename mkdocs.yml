@@ -83,6 +83,7 @@ nav:
       - Messaging: concepts/messaging.md
       - Heartbeats: concepts/heartbeats-and-reconnect.md
       - Reconnecting: concepts/reconnecting.md
+      - HTTP Messages: concepts/http-messages.md
       - "WebSocket, For Real": concepts/websocket-real.md
       - WebSocket Frames: concepts/websocket-frames.md
       - Our Loop vs asyncio: concepts/our-loop-vs-asyncio.md

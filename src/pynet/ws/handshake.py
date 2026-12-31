@@ -8,7 +8,9 @@ answering ``101 Switching Protocols`` with a ``Sec-WebSocket-Accept``
 derived from that key. After the blank line, the bytes are frames.
 
 Everything here is pure bytes-and-strings logic with no sockets, so the
-HTTP server and the endpoints can both reuse it.
+HTTP server and the endpoints can both reuse it. The heads themselves
+are read and written by ``pynet.http1``, the shared strict HTTP format,
+so a handshake that bends the HTTP rules is refused.
 """
 
 import hashlib
@@ -16,15 +18,22 @@ import os
 from collections.abc import Callable, Mapping
 
 from pynet.base64 import b64_decode_bytes, b64_encode
-from pynet.errors import HandshakeError
+from pynet.errors import HandshakeError, HttpParseError
+from pynet.http1 import (
+    STATUS_REASONS,
+    encode_request_head,
+    encode_response_head,
+    parse_request_head,
+    parse_response_head,
+)
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 KEY_BYTES = 16
 WS_VERSION = "13"
 
-_HTTP_VERSION = "HTTP/1.1"
-_CRLF = "\r\n"
-_MIN_START_LINE_PARTS = 2
+_SWITCHING_PROTOCOLS = 101
+_HEAD_END = b"\r\n\r\n"
+_CRLF = b"\r\n"
 _UPGRADE_WORD = "upgrade"
 _WEBSOCKET_WORD = "websocket"
 
@@ -120,15 +129,12 @@ def server_handshake_response(key: str) -> bytes:
         The full response head, ending with the blank line.
 
     """
-    lines = [
-        f"{_HTTP_VERSION} 101 Switching Protocols",
-        "Upgrade: websocket",
-        "Connection: Upgrade",
-        f"Sec-WebSocket-Accept: {compute_accept(key)}",
-        "",
-        "",
+    headers = [
+        ("Upgrade", "websocket"),
+        ("Connection", "Upgrade"),
+        ("Sec-WebSocket-Accept", compute_accept(key)),
     ]
-    return _CRLF.join(lines).encode("ascii")
+    return encode_response_head(_SWITCHING_PROTOCOLS, STATUS_REASONS[_SWITCHING_PROTOCOLS], headers)
 
 
 def client_handshake_request(host: str, path: str, key: str) -> bytes:
@@ -143,17 +149,14 @@ def client_handshake_request(host: str, path: str, key: str) -> bytes:
         The full request head, ending with the blank line.
 
     """
-    lines = [
-        f"GET {path} {_HTTP_VERSION}",
-        f"Host: {host}",
-        "Upgrade: websocket",
-        "Connection: Upgrade",
-        f"Sec-WebSocket-Key: {key}",
-        f"Sec-WebSocket-Version: {WS_VERSION}",
-        "",
-        "",
+    headers = [
+        ("Host", host),
+        ("Upgrade", "websocket"),
+        ("Connection", "Upgrade"),
+        ("Sec-WebSocket-Key", key),
+        ("Sec-WebSocket-Version", WS_VERSION),
     ]
-    return _CRLF.join(lines).encode("ascii")
+    return encode_request_head("GET", path, headers)
 
 
 def parse_http_head(raw: bytes) -> tuple[str, str, dict[str, str]]:
@@ -166,7 +169,10 @@ def parse_http_head(raw: bytes) -> tuple[str, str, dict[str, str]]:
       status_code, headers)``, both strings, e.g. ``("HTTP/1.1", "101", ...)``.
 
     Header names are lower-cased and repeated headers are joined with
-    ``", "``. The terminating blank line may be present or absent.
+    ``", "``. The terminating blank line may be present or absent (a
+    head may also end in a single CRLF), and anything after it (frame
+    bytes that arrived early) is ignored. The head is read by ``pynet.http1``, so it follows the strict rules:
+    CRLF line endings only, no folded lines, token-only header names.
 
     Args:
         raw: The head bytes, using CRLF line endings.
@@ -178,29 +184,22 @@ def parse_http_head(raw: bytes) -> tuple[str, str, dict[str, str]]:
         HandshakeError: If the head is not valid HTTP.
 
     """
-    try:
-        text = raw.decode("ascii")
-    except UnicodeDecodeError as exc:
+    head, _, _ = raw.partition(_HEAD_END)
+    head = head.removesuffix(_CRLF)  # a head cut just before its blank line
+    if not head.isascii():
         msg = "HTTP head is not ASCII"
-        raise HandshakeError(msg) from exc
-    lines = text.split(_CRLF)
-    parts = lines[0].split(" ", 2)
-    if len(parts) < _MIN_START_LINE_PARTS:
-        msg = f"malformed start line: {lines[0]!r}"
         raise HandshakeError(msg)
-    first, second = parts[0], parts[1]
-    if not first or not second:
-        msg = f"malformed start line: {lines[0]!r}"
-        raise HandshakeError(msg)
+    try:
+        if head.startswith(b"HTTP/"):
+            response = parse_response_head(head)
+            first, second, pairs = response.version, str(response.status), response.headers
+        else:
+            request = parse_request_head(head)
+            first, second, pairs = request.method, request.target, request.headers
+    except HttpParseError as exc:
+        raise HandshakeError(str(exc)) from exc
     headers: dict[str, str] = {}
-    for line in lines[1:]:
-        if not line:
-            break
-        name, sep, value = line.partition(":")
-        name = name.strip().lower()
-        if not sep or not name:
-            msg = f"malformed header line: {line!r}"
-            raise HandshakeError(msg)
-        value = value.strip()
-        headers[name] = f"{headers[name]}, {value}" if name in headers else value
+    for name, value in pairs:
+        key = name.lower()
+        headers[key] = f"{headers[key]}, {value}" if key in headers else value
     return first, second, headers
